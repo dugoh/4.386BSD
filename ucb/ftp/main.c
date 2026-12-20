@@ -53,7 +53,8 @@ main(argc, argv)
 	char *argv[];
 {
 	register char *cp;
-	int top;
+	char *val;
+	int top, bflag, opt;
 	struct passwd *pw = NULL;
 	char homedir[MAXPATHLEN];
 
@@ -65,6 +66,7 @@ main(argc, argv)
 	doglob = 1;
 	interactive = 1;
 	autologin = 1;
+	bflag = 0;
 	argc--, argv++;
 	while (argc > 0 && **argv == '-') {
 		for (cp = *argv + 1; *cp; cp++)
@@ -95,12 +97,54 @@ main(argc, argv)
 				doglob = 0;
 				break;
 
+			case 'b':
+				bflag = 1;
+				break;
+
+			case 'p':
+				passive = 1;
+				break;
+
+			/*
+			 *	PORT: options that take an argument, written
+			 *	either joined to the letter (-uuser) or as the
+			 *	next word (-u user).
+			 */
+			case 'o':
+			case 'u':
+			case 'w':
+				opt = *cp;
+				if (cp[1] != '\0') {
+					val = cp + 1;
+					cp += strlen(cp) - 1;
+				} else if (argc > 1) {
+					argc--;
+					argv++;
+					val = *argv;
+				} else {
+					fprintf(stderr,
+					    "ftp: -%c: missing argument\n",
+					    opt);
+					exit(1);
+				}
+				if (opt == 'o')
+					onefile = val;
+				else if (opt == 'u')
+					cmduser = val;
+				else
+					cmdpass = val;
+				break;
+
 			default:
 				fprintf(stdout,
 				  "ftp: %c: unknown option\n", *cp);
 				exit(1);
 			}
 		argc--, argv++;
+	}
+	if (onefile && argc == 0) {
+		fprintf(stderr, "ftp: -o: no host\n");
+		exit(1);
 	}
 	fromatty = isatty(fileno(stdin));
 	/*
@@ -111,8 +155,25 @@ main(argc, argv)
 	(void) strcpy(modename, "stream"), mode = MODE_S;
 	(void) strcpy(structname, "file"), stru = STRU_F;
 	(void) strcpy(bytename, "8"), bytesize = 8;
+	/*
+	 *	-b sets the type the login will ask for; login() sends the
+	 *	TYPE command once the server has accepted the user.
+	 */
+	if (bflag) {
+		(void) strcpy(typename, "binary");
+		type = TYPE_I;
+	}
 	if (fromatty)
 		verbose++;
+	/*
+	 *	-o: one file, to the standard output, and exit.  Nothing is
+	 *	read from the standard input for commands, and the messages
+	 *	that would go to the standard output go to the standard error.
+	 */
+	if (onefile) {
+		interactive = 0;
+		streamout = 1;
+	}
 	cpend = 0;           /* no pending replies */
 	proxy = 0;	/* proxy not active */
 	crflag = 1;    /* strip c.r. on ascii gets */
@@ -131,10 +192,24 @@ main(argc, argv)
 	}
 	if (argc > 0) {
 		if (setjmp(toplevel))
-			exit(0);
+			exit(failed);
 		(void) signal(SIGINT, intr);
 		(void) signal(SIGPIPE, lostpeer);
 		setpeer(argc + 1, argv - 1);
+	}
+	if (onefile) {
+		if (!connected)
+			failed = 1;
+		else {
+			extern int get();
+			char *av[4];
+
+			av[0] = "get";
+			av[1] = onefile;
+			av[2] = "-";
+			(void) get(3, av);
+		}
+		quit();
 	}
 	top = setjmp(toplevel) == 0;
 	if (top) {

@@ -19,7 +19,7 @@
  *	Real values will range from 0.0 thru 1.0 .
  */
 
-#if	defined(vax) || defined(tahoe)
+#if	defined(vax) || defined(tahoe) || defined(i386)
 #define	RANDMAX		2147483647
 #else	vax || tahoe
 	UNKNOWN MACHINE!

@@ -28,6 +28,23 @@
 #if defined(vax) || defined(tahoe)
 #define	setsoftnet()	mtpr(SIRR, 12)
 #endif
+#if defined(i386)
+/*
+ *	There is no SIRR here, so the request is the `netisr' bit itself and
+ *	the delivery is this machine's `rei': locore.s's interrupt stubs call
+ *	softintr() on their way out, and userret() calls it on the way back
+ *	to user mode.  Those are the two moments 4.3BSD delivers at -- after
+ *	the hardware handler that queued the packet, and on the way out of
+ *	the kernel -- and they are enough for both directions: a packet
+ *	queued by a device interrupt is delivered before that handler
+ *	returns, and one queued by a system call before the process resumes.
+ *
+ *	It used to be a no-op with the work done from the clock instead,
+ *	which is a poll: up to a tick of latency, and the arrangement the
+ *	rest of this port has now left behind.  See i386/netintr.c.
+ */
+#define	setsoftnet()	/* the netisr bit is the request */
+#endif
 
 /*
  * Each ``pup-level-1'' input queue has a bit in a ``netisr'' status

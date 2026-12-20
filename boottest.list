@@ -1,0 +1,36 @@
+#
+# Programs that boot as an INITPROG but are not userland: one row per binary.
+#
+#	<name>	<what it tests>
+#
+# These are the self-checking test programs runner.sh builds.  They are not in
+# userland.list because they are never installed on a real system -- the boot
+# stage puts one on the medium as /init and reads its console output.
+#
+# They are listed here, rather than being copied by their own verdicts, for
+# the reason the userland.list loop gives: the boot stages are DISPATCHED as
+# a batch before any verdict runs, so a copy made in a verdict lands after the
+# boot it was meant to inform.  That was not theory.  Every f77 stage copied
+# its binary in its verdict; the boots ran at 13:17 and every copy was made
+# at 13:19.  f77call, f77const and f77flow passed because an earlier run had
+# left a binary of the same name in vax386/build/, and f77prog -- new, so no
+# stale copy -- booted the ordinary kernel-check init instead of itself and
+# then waited out BOOTMAX for a marker that program never prints.
+#
+# So the staging happens here, before the boots, and a missing artifact is an
+# error rather than a silent fallback to the previous run's binary.
+#
+f77call		F3: the frame and calling sequence a Fortran SUBROUTINE uses
+f77const	F4a: REAL and DOUBLE PRECISION literals carry IEEE words
+f77liminit	F4a: the constant folder's bounds, compiled by the installed f77
+f77flow		F4b: a Fortran program branches on the comparison it wrote
+f77prog		F5a: a bare PROGRAM enters through libF77's main
+f77data		DATA, BLOCK DATA and initialised COMMON arrive on i386
+f77io		F5b: formatted WRITE and an internal READ, against the oracle
+f77stop3	F5b: STOP 3 -- the exit status the VAX oracle gives
+f77stopplain	F5b: a bare STOP, to compare with STOP 3
+chk_ecvt	libc's new ecvt/fcvt and the modf they rest on
+f77test		F6: the installed f77 compiles and links two Fortran files
+f77ldio		list-directed WRITE, which no test in this port has run
+fcvsinit	F7: runs the Fortran conformance suite as /init
+pascaltestinit	Berkeley Pascal tstpx suite: 81 programs through pi and px

@@ -97,7 +97,11 @@ fatal(n,s) char *s;
 			else prnt_int();	/* print internal array */
 		}
 	}
+#ifdef i386
+	f77_abort(n, 0, 1);
+#else
 	f77_abort(n);
+#endif i386
 }
 
 LOCAL

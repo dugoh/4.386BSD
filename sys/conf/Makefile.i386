@@ -1,0 +1,47 @@
+#
+# Makefile.i386 -- the machine makefile config(8) reads for the i386.
+#
+# 4.3BSD's config reads Makefile.<machine> from sys/conf and fills in the
+# %OBJS, %CFILES, %RULES and %LOAD lines from the machine description and
+# the files inventory.  The result is ../KX386/Makefile, and `make' there
+# compiles and links the kernel with the machine's own cc, as, and ld.
+#
+# The compiler driver names the target itself (-Uvax -Utahoe -Di386), but
+# "cpu i386" in the description also puts -Di386 in IDENT, as 4.3BSD's
+# Makefile.vax gets it from "cpu VAX...".  KX_NATIVE marks a kernel built
+# here rather than cross-compiled (see init_main.c): a cross build that
+# uses this Makefile passes KXEXTRA= on the make command line.
+#
+CC=	/bin/cc
+AS=	/bin/as
+LD=	/bin/ld
+TOUCH=	touch -f -c
+
+INCLUDES= -I. -I../h
+KXEXTRA= -DKX_NATIVE
+COPTS=	${INCLUDES} ${IDENT} ${KXEXTRA} -DKERNEL
+CFLAGS=	${COPTS}
+
+%OBJS
+
+%CFILES
+
+%LOAD
+
+clean:
+	rm -f eddep *vmunix tags *.o [a-tv-z]*.s errs linterrs makelinks
+
+depend:
+	mkdep ${COPTS} ${CFILES}
+
+#
+# ioconf.c is generated in this directory by config(8); it is not in the
+# files inventory, so the rule is here, as upstream's Makefile.vax carries
+# the ioconf.o rule for its generated file.
+#
+ioconf.o: ioconf.c ../h/param.h ../h/autoconf.h
+	${CC} -c ${CFLAGS} ioconf.c
+
+%RULES
+
+# DO NOT DELETE THIS LINE -- make depend uses it

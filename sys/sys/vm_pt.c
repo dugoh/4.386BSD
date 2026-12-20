@@ -1,4 +1,105 @@
 /*
+ * vm_pt.c -- 4.3BSD's text, and this machine's.
+ *
+ *	usr/src is one source tree for two machines, so a file they need
+ *	differently holds BOTH, and the machine chooses.  That is not an
+ *	invention: 4.3BSD does it in this very directory -- subr_xxx.c wraps
+ *	its whole body in `#if !defined(vax) && !defined(tahoe)'.
+ *
+ *	The #else branch is the release's file VERBATIM, so a VAX build
+ *	compiles exactly what Berkeley shipped.  Measured for vm_mem.c: the
+ *	object is byte-identical to compiling the release's file on its own
+ *	(ROADMAP 3.8).
+ *
+ *	The #if branch is this port's, unchanged from what the i386 kernel
+ *	compiled before this file grew a second half -- which is why the
+ *	i386 build is unaffected by the change.
+ */
+
+#if defined(i386)
+
+/*
+ * Copyright (c) 1982, 1986 Regents of the University of California.
+ * All rights reserved.  The Berkeley software License Agreement
+ * specifies the terms and conditions for redistribution.
+ *
+ *	@(#)vm_pt.c	7.6 (Berkeley) 5/26/88
+ */
+
+/*
+ * TEMPORARY MINIATURE -- vm_pt.c provides vinitpt() only.
+ *
+ * 4.3BSD's sys/sys/vm_pt.c is the page-table manager: it builds a process's
+ * page tables on fork, expands them on stack growth, and releases them on
+ * exit.
+ *
+ *	THERE ARE PAGE TABLES HERE, and this paragraph used to say there were
+ *	not.  Every slot has a contiguous block of NCHUNK table pages, held in
+ *	upt[] and managed by pmap_useralloc() / pmap_freepages() -- so the
+ *	per-process table BUILD, EXPAND and RELEASE that upstream keeps in
+ *	this file all happen, in i386/pmap.c where the slot geometry lives.
+ *	What is genuinely absent here is upstream's separate page-table
+ *	ALLOCATOR (distpte, ptexpand, vgetpt), because a slot's tables are
+ *	allocated in one piece with the window and never grow: USER_SZ is a
+ *	fixed 8MB and a process's slice of it is the same size at exec as it
+ *	is at birth.
+ *
+ *	That is a different absence from the one the old text described, and
+ *	the difference matters: a reader told "there are no page tables" would
+ *	look for the mapping code in the wrong file.
+ *
+ * vinitpt() is needed because vm_text.c calls it when a process attaches to
+ * a shared text segment: 4.3BSD copies the text pages worth of valid pte
+ * entries into the child's page table so the text is mapped read-only.
+ *
+ * That copy does not happen here, and the reason is not "no page tables":
+ * a slot's table exists before any text is attached (pmap_useralloc), and
+ * the text entries are then made one at a time by pmap_textmap() as each
+ * page is touched -- fill-on-demand, rather than a bulk copy of valid pte's
+ * at attach time.
+ *
+ * To retire this file: nothing about page tables; it would go if vm_text.c
+ * stopped calling vinitpt, which it does only to ensure the window exists.
+ * vinitpt is then the
+ * loop that copies pte entries, and vm_pt.c comes in whole.
+ */
+
+#include "param.h"
+#include "systm.h"
+#include "dir.h"
+#include "user.h"
+#include "proc.h"
+#include "text.h"
+#include "vm.h"
+#include <machine/pte.h>
+
+vinitpt(p)
+	struct proc *p;
+{
+	extern int pmap_useralloc();
+
+	/*
+	 *	Upstream initializes the process's pointer to its share of the
+	 *	page table, so that the text pte's above the data can be made.
+	 *	Here the equivalent is the window itself: a slot with no page
+	 *	table has nowhere to put a text entry, and every later mapping
+	 *	would fail with no explanation.
+	 *
+	 *	pmap_useralloc() is idempotent by design -- it returns early for
+	 *	a slot that is already wired -- so this is safe to call on a
+	 *	process that already has its window, which is all of them in
+	 *	practice.  What it is not is pointless: xalloc() calls this
+	 *	before handing out a text segment, and a slot that somehow got
+	 *	there without a window now gets one instead of a silent failure.
+	 */
+	if (p == 0)
+		return;
+	(void) pmap_useralloc(p - proc);
+}
+
+#else /* vax, tahoe -- 4.3BSD's file, verbatim */
+
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.
@@ -591,3 +692,5 @@ kmcopy(to, from, count)
 		count--;
 	}
 }
+
+#endif /* i386 */

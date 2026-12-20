@@ -6,7 +6,7 @@
  *	@(#)tty.c	7.12 (Berkeley) 5/26/88
  */
 
-#include "../machine/reg.h"
+#include <machine/reg.h>
 
 #include "param.h"
 #include "systm.h"
@@ -620,7 +620,28 @@ ttyclose(tp)
 	if (constty == tp)
 		constty = NULL;
 	ttyflush(tp, FREAD|FWRITE);
-	tp->t_pgrp = 0;
+	/*
+	 * The terminal's process group outlives the last close.
+	 *
+	 * 4.3BSD clears it here, and with job control that is right: the
+	 * next session leader to open the terminal claims it, and the old
+	 * group has no business receiving its signals.  This machine has no
+	 * job control -- sh ignores SIGTTIN/SIGTTOU/SIGTSTP and never calls
+	 * TIOCSPGRP, and nothing calls setsid -- so nobody would ever put
+	 * it back, and clearing it only splits the machine into two groups.
+	 *
+	 * Measured, and it is exactly how ^C stopped working with a
+	 * terminal that was otherwise fine: init opened the console and
+	 * claimed group 1; a later close zeroed t_pgrp; the next open
+	 * claimed the opener's pid (24); and from then on gsignal(24,
+	 * SIGINT) found the shell and every other program in group 1 and
+	 * delivered the interrupt to nobody.  A typed ^C echoed and did
+	 * nothing at all.
+	 *
+	 * Leaving the group alone means a groupless opener adopts the
+	 * existing one in ttyopen() instead of starting a new one, so
+	 * everything on the console stays in a single group.
+	 */
 	tp->t_state = 0;
 }
 
@@ -1162,7 +1183,6 @@ loop:
 		goto loop;
 	}
 	t_flags = tp->t_flags;
-
 	/*
 	 * In raw mode take characters directly from the
 	 * raw queue w/o processing.  Interlock against

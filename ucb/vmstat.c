@@ -687,3 +687,20 @@ read_names()
 	}
 }
 #endif
+
+#ifdef i386
+/*
+ * i386: the disks are the ATA drives named wd, and the driver keeps the
+ * dk slot equal to the unit number (wd0 is slot 0).  The caller has
+ * already filled dr_name[] with "dk0".."dkN" in its line buffer, equal
+ * length, so the names are overwritten in place; the header prints the
+ * first three characters.
+ */
+read_names()
+{
+	register int i;
+
+	for (i = 0; i < dk_ndrive; i++)
+		sprintf(dr_name[i], "wd%d", i);
+}
+#endif

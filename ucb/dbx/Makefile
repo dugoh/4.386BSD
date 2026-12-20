@@ -60,7 +60,8 @@ OBJ = \
     stabstring.o \
     symbols.o \
     tree.o \
-    ops.o
+    ops.o \
+    xdis.o
 
 HDR = \
     asm.h \
@@ -160,6 +161,26 @@ y.tab.c: commands.y
 cerror.s: cerror.${MACHINE}.s
 	@rm -f cerror.s
 	@ln -s cerror.${MACHINE}.s cerror.s
+
+#
+#	xdis.o -- THE DECODER, SHARED WITH adb.
+#
+#	i386.c's printop() and opts.i386.c call xdecode() and disasm(), which
+#	live in usr/src/lib/xdis/xdis.c.  One source, two programs: adb links
+#	the same file, and a second copy would drift.
+#
+#	-DXDIS_LIB drops that file's main(), because it is also a standalone
+#	tool.  Measured: without it the link says "multiply defined: _main".
+#
+#	THE RULE NAMES THE SOURCE RATHER THAN PUTTING A COPY HERE, so the
+#	build on the installed machine compiles the one file that the port's
+#	own build and its host-side checks also use.  The path is relative
+#	because make runs in this directory, and /usr/src/lib is where lib.tar
+#	puts the library sources on the target.
+#
+xdis.o: ../../lib/xdis/xdis.c
+	@echo "compiling xdis.c"
+	@${CC} ${CFLAGS} -DXDIS_LIB -c ../../lib/xdis/xdis.c -o xdis.o
 
 machine.c: ${MACHINE}.c
 	@rm -f machine.c

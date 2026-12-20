@@ -27,8 +27,39 @@ typedef	unsigned int	u_int;
 typedef	unsigned long	u_long;
 typedef	unsigned short	ushort;		/* sys III compat */
 
-#if defined(vax) || defined(tahoe)
 typedef	struct	_physadr { int r[1]; } *physadr;
+/*
+ *	The target comes first, and that is not style.
+ *
+ *	`vax' is predefined by the VAX's own cpp: this kernel is cross-built
+ *	on a VAX, so a guard of the form `#if defined(vax)' is true for the
+ *	HOST even when the code being compiled is for the i386.  Written
+ *	that way, this typedef quietly gave the i386 kernel the VAX's
+ *	fourteen-word label and the size assertion below caught it.
+ */
+#if defined(i386)
+/*
+ *	i386's label_t, which is NOT the VAX's fourteen words.
+ *
+ *	The VAX saves a big block of registers and status in one go, and 14
+ *	words is what that takes there.  This machine's setjmp (locore.s)
+ *	saves exactly six things, because six is what the C calling
+ *	convention makes it save:
+ *
+ *		val[0] %ebx   val[1] %esi   val[2] %edi
+ *		val[3] %ebp   val[4] %esp   val[5] the return address
+ *
+ *	Keeping the VAX's fourteen here was harmless -- nothing indexes past
+ *	six and a bigger struct merely wastes 32 bytes per label -- but it
+ *	was inherited shape pretending to be ported work, and the next
+ *	person to read the two definitions together would have had to
+ *	guess which one was true.  locore.s and this now say the same
+ *	thing, and the boot asserts sizeof(label_t) so they cannot drift.
+ */
+typedef	struct	label_t	{
+	int	val[6];
+} label_t;
+#else
 typedef	struct	label_t	{
 	int	val[14];
 } label_t;

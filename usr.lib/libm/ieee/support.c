@@ -24,6 +24,43 @@
 static char sccsid[] = "@(#)support.c	5.3 (Berkeley) 6/30/88";
 #endif /* not lint */
 
+/*
+ *	PORT: define `national', and it is not a preference.
+ *
+ *	Every `#ifdef national' in this file selects the ORDER OF THE TWO
+ *	HALVES of an IEEE double in memory.  The default branch reads
+ *	`(short *)&x', word 0; the national branch reads `(short *)&x + 3',
+ *	word 3.  On a little-endian machine the sign and exponent are in
+ *	word 3 -- 1.0 is `0000 0000 0000 3ff0' -- so the default branch takes
+ *	the MANTISSA for the exponent.
+ *
+ *	What that did to scalb(x, N): k = low_word & 0x7ff0 is 0 for any
+ *	double whose low half happens to be zero, so `if (k == 0)' treated a
+ *	perfectly normal number as DENORMAL and ran
+ *
+ *		x *= scalb(1.0, prep1);   N -= prep1;   return scalb(x, N);
+ *
+ *	which recurses for ever -- the recursive call sees the same k == 0.
+ *	Measured on the host with this source and this byte order: SIGSEGV.
+ *	On the 4.3BSD target it descends the stack until it reaches text,
+ *	which is the `page fault ... code 7' that kills FCVS fm020 and fm099.
+ *
+ *	NOT YET ESTABLISHED: fm099's `exp(0.0)' reports 0.00000e+00 rather
+ *	than crashing, and this bug does not obviously explain that.  exp(0)
+ *	evaluates scalb(1.0, 0) on its ordinary path -- x is between lntiny
+ *	and lnhuge -- so it ought to recurse and die like everything else.
+ *	It does not.  Fixing the word order may change both, and the FCVS
+ *	numbers after the fix are what will say so, not an argument here.
+ *
+ *	Defined HERE rather than on the compiler command line because
+ *	floor.c says `#ifndef national' around its rint(), and the national
+ *	build supplies rint in VAX assembly this target cannot use.  A global
+ *	-Dnational would drop rint from libm.  This file has no rint, and
+ *	every one of its seventeen `national' windows is word order, so the
+ *	macro belongs here and nowhere else.
+ */
+#define national
+
 /* 
  * Some IEEE standard 754 recommended functions and remainder and sqrt for 
  * supporting the C elementary functions.
@@ -71,20 +108,96 @@ static char sccsid[] = "@(#)support.c	5.3 (Berkeley) 6/30/88";
 #else	/* defined(vax)||defined(tahoe) */
     static unsigned short msign=0x7fff, mexp =0x7ff0  ;
     static short prep1=54, gap=4, bias=1023           ;
-    static double novf=1.7E308, nunf=3.0E-308,zero=0.0;
+    static double novf, nunf, zero=0.0;
+    static int mconst_done;
+    /*
+     *	BUILD THE TWO MAGNITUDE CONSTANTS AT RUN TIME.
+     *
+     *	ccom runs on the VAX, so a double literal is parsed by the VAX's
+     *	atof() and cannot exceed VAX D's range, about 1.7e38.  `novf' is
+     *	1.7e308 and `nunf' is 3.0e-308, both far outside it, so the guest's
+     *	compiler CLAMPED them -- measured in its emitted data as 2^127 for
+     *	novf and 0 for nunf.
+     *
+     *	That is not cosmetic.  scalb() returns `novf+novf' to signal
+     *	overflow, so exp(1000) came back as 3.4e38 instead of +infinity --
+     *	reproduced on the host by assembling the guest's own exp.s and
+     *	support.s, and cured by putting 1.7e308 back into the emitted bytes.
+     *	drem() also compares p against `novf/2', so its large-operand guard
+     *	fired two hundred and seventy orders of magnitude early.
+     *
+     *	So they are built here from literals that ARE representable --
+     *	1e30 and 1e-30, both inside VAX D's range -- multiplied up on the
+     *	machine that RUNS the code, which is IEEE.  Called at the top of
+     *	every function that reads them; the flag keeps it to one pass.
+     *
+     *	1e308 doubled overflows IEEE to +infinity, which is the value
+     *	scalb needs; 1e-308 squared underflows to 0, which is what the
+     *	underflow paths want.
+     *
+     *	THIS COMPILER WANTS EVERY DECLARATION BEFORE EVERY STATEMENT.
+     *
+     *	That is the whole rule, and it cost four gate runs to learn because
+     *	each earlier attempt broke it in a new place.  A compound statement
+     *	here is a list of STATEMENTS: `{ double t; t = 1; }' is rejected
+     *	while `{ t = 1; }' is fine, and an error is reported at whatever
+     *	the parser reaches next -- usually a `}' or a later statement, never
+     *	the declaration itself.
+     *
+     *	So the init below sits AFTER `px' and after `t' and `i', at the
+     *	bottom of each function's declaration block.  Putting it first made
+     *	`unsigned short *px' a declaration following a statement, and the
+     *	guest reported that at line 180 -- the `if( x == zero )' four lines
+     *	later.
+     *
+     *	`t' and `i' are static locals in both scalb() and drem(); four
+     *	variables that are usually unused cost nothing and cannot be
+     *	misparsed.  The host could not have told me any of this: gcc
+     *	accepts every spelling and reported the same 14 pre-existing errors
+     *	for all of them.  Only the guest's ccom is evidence about what the
+     *	guest's ccom accepts.
+     */
 #endif	/* defined(vax)||defined(tahoe) */
 
 double scalb(x,N)
 double x; int N;
 {
         int k;
+        double t;
+        int i;
         double scalb();
+
 
 #ifdef national
         unsigned short *px=(unsigned short *) &x + 3;
 #else	/* national */
         unsigned short *px=(unsigned short *) &x;
 #endif	/* national */
+	/*
+	 *	HERE, because this function's frame happens to be safe -- and
+	 *	NOT in drem(), which does the work via the call below.
+	 *
+	 *	Every double expression uses -64(%ebp) as scratch, and nothing
+	 *	stops the allocator from putting an automatic there.  In drem,
+	 *	`px' lives at -64(%ebp) for the whole function, so building the
+	 *	constants there wrote a polynomial term over px; the next `*px'
+	 *	dereferenced 0x400921fb and died.  That surfaced as `sin(0.0)'
+	 *	failing, because sin calls drem.  scalb puts its `px' at -32 and
+	 *	does not collide, so the arithmetic lives here.
+	 *
+	 *	The same source is safe in one function and fatal in the other,
+	 *	which is exactly why the underlying slot collision needs fixing
+	 *	rather than working around (MISCTODO has it).
+	 */
+	if( !mconst_done ) {
+		mconst_done = 1;
+		t = 1.0;
+		for( i = 0; i < 10; i++ ) t *= 1e30;
+		novf = t * 1e8;
+		t = 1.0;
+		for( i = 0; i < 10; i++ ) t *= 1e-30;
+		nunf = t * 1e-8;
+		}
 
         if( x == zero )  return(x); 
 
@@ -196,6 +309,8 @@ double x,p;
               *pd=(unsigned short *) &dp ,
               *pt=(unsigned short *) &tmp;
 #endif	/* national */
+	if( !mconst_done )
+		scalb(1.0, 0);	/* forces the init; result discarded */
 
         *pp &= msign ;
 

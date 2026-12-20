@@ -102,6 +102,7 @@ static	struct users {
 } users[] = {
 	{ 24, 8, 1024 },		/* MACHINE_VAX */
 	{ 4, 2, 128 },			/* MACHINE_TAHOE */
+	{ 8, 2, 64 },			/* MACHINE_I386 */
 };
 #define	NUSERS	(sizeof (users) / sizeof (users[0]))
 
@@ -254,6 +255,16 @@ next:
 	}
 	if (wd == 0)
 		goto next;
+	/*
+	 * A comment line in the inventory runs to the end of the line.
+	 * 4.3BSD's own files files carry none; the port's does, so the
+	 * reader has to skip them or the '#' becomes a filename.
+	 */
+	if (wd[0] == '#') {
+		while ((wd = get_word(fp)) != (char *)EOF && wd != 0)
+			;
+		goto next;
+	}
 	this = ns(wd);
 	next_word(fp, wd);
 	if (wd == 0) {
@@ -497,6 +508,11 @@ for (ftp = ftab; ftp != 0; ftp = ftp->f_next) {
 	fprintf(f, "%so: ../%s%c\n", tail(np), np, och);
 	tp = tail(np);
 	if (och == 's') {
+		if (machine == MACHINE_I386) {
+			fprintf(f, "\t${AS} -o %so ../%s%c\n\n",
+			    tp, np, och);
+			continue;
+		}
 		fprintf(f, "\t-ln -s ../%ss %sc\n", np, tp);
 		fprintf(f, "\t${CC} -E ${COPTS} %sc | ${AS} -o %so\n",
 			tp, tp);
@@ -520,6 +536,11 @@ for (ftp = ftab; ftp != 0; ftp = ftp->f_next) {
 			    tp, tp);
 			fprintf(f, "\trm -f %ss\n\n", tp);
 			break;
+
+		case MACHINE_I386:
+			fprintf(f, "\t${CC} -c ${CFLAGS} %s../%sc\n\n",
+				extras, np);
+			break;
 		}
 		break;
 
@@ -533,6 +554,11 @@ for (ftp = ftab; ftp != 0; ftp = ftp->f_next) {
 			fprintf(f,"\t${C2} -i %ss | ${INLINE} | ${AS} -o %so\n",
 			    tp, tp);
 			fprintf(f, "\trm -f %ss\n\n", tp);
+			break;
+
+		case MACHINE_I386:
+			fprintf(f, "\t${CC} -c ${CFLAGS} %s../%sc\n\n",
+				extras, np);
 			break;
 		}
 		break;
@@ -601,6 +627,45 @@ do_systemspec(f, fl, first)
 	int first;
 {
 
+	if (machine == MACHINE_I386) {
+		/*
+		 *	THE SWAP OBJECT IS A DEPENDENCY, not only a word on the
+		 *	link line.  make builds the prerequisites of the target
+		 *	and nothing else: with swap%s.o named in the ld command
+		 *	but missing from this line, a native `make' went straight
+		 *	from the last ${OBJS} object to the link and ld failed
+		 *	with "swapgeneric.o: cannot open" (installedtest, the
+		 *	native kernel build).  The VAX branch below has always
+		 *	listed its swap object here; do_swapspec() writes the
+		 *	rule that compiles it for both machines.  The cross
+		 *	build did not show this because it reads the rule lines,
+		 *	not this dependency line.
+		 */
+		fprintf(f, "%s: Makefile ${OBJS} ioconf.o swap%s.o\n",
+		    fl->f_needs, fl->f_fn);
+		fprintf(f, "\t@echo loading %s\n\t@rm -f %s\n",
+		    fl->f_needs, fl->f_needs);
+		if (first) {
+			fprintf(f, "\t@sh ../conf/newvers.sh\n");
+			fprintf(f, "\t@${CC} $(CFLAGS) -c vers.c\n");
+		}
+		fprintf(f, "\t@${LD} -n -e start -T 100000 -o %s ${OBJS} vers.o ioconf.o swap%s.o\n",
+		    fl->f_needs, fl->f_fn);
+		fprintf(f, "\t@chmod 755 %s\n\n", fl->f_needs);
+		/*
+		 * The swap configuration is linked like the VAX's: a
+		 * generated swapvmunix.c for "swap on ...", or
+		 * i386/swapgeneric.c for "swap generic".  The rule that
+		 * compiles it is do_swapspec() below; this branch used to
+		 * skip both, because the i386 had one static swdevt in
+		 * conf.c instead of 4.3BSD's swdevt/swstrategy arrangement.
+		 */
+		do_swapspec(f, fl->f_fn);
+		for (fl = fl->f_next; fl != 0 && fl->f_type == SWAPSPEC;
+		    fl = fl->f_next)
+			;
+		return (fl);
+	}
 	fprintf(f, "%s: Makefile ../machine/symbols.sort", fl->f_needs);
 	if (machine == MACHINE_VAX)
 		fprintf(f, " ${INLINECMD} locore.o emulate.o");
@@ -637,7 +702,8 @@ do_systemspec(f, fl, first)
 	fprintf(f, "\t@size %s\n", fl->f_needs);
 	fprintf(f, "\t@chmod 755 %s\n\n", fl->f_needs);
 	do_swapspec(f, fl->f_fn);
-	for (fl = fl->f_next; fl->f_type == SWAPSPEC; fl = fl->f_next)
+	for (fl = fl->f_next; fl != 0 && fl->f_type == SWAPSPEC;
+	    fl = fl->f_next)
 		;
 	return (fl);
 }
@@ -649,7 +715,12 @@ do_swapspec(f, name)
 
 	if (!eq(name, "generic")) {
 		fprintf(f, "swap%s.o: swap%s.c\n", name, name);
-		fprintf(f, "\t${CC} -c -O ${COPTS} swap%s.c\n\n", name);
+		if (machine == MACHINE_I386)
+			fprintf(f, "\t${CC} -c ${CFLAGS} swap%s.c\n\n",
+			    name);
+		else
+			fprintf(f, "\t${CC} -c -O ${COPTS} swap%s.c\n\n",
+			    name);
 		return;
 	}
 	fprintf(f, "swapgeneric.o: ../%s/swapgeneric.c\n", machinename);
@@ -662,6 +733,11 @@ do_swapspec(f, name)
 		fprintf(f, "\t${C2} swapgeneric.s | ${INLINE}");
 		fprintf(f, " | ${AS} -o swapgeneric.o\n");
 		fprintf(f, "\trm -f swapgeneric.s\n\n");
+		break;
+
+	case MACHINE_I386:
+		fprintf(f, "\t${CC} -c ${CFLAGS} ../%s/swapgeneric.c\n\n",
+		    machinename);
 		break;
 	}
 }

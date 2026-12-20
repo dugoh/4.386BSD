@@ -35,7 +35,25 @@ char cinit;
 
 /* some code depends on whether characters are sign or zero extended */
 /*	#if '\377' < 0		not used here, old cpp doesn't understand */
-#if pdp11 | vax | mc68000 | tahoe
+/*
+ *	i386 IS ADDED TO THIS LIST, and it is not a formality.
+ *
+ *	The tables below are ALFSIZ (256) bytes and are indexed as
+ *	 (fastab+COFF)[c].  A signed char read from a source file gives c in
+ *	-128..127, so COFF has to shift that range up to 0..255; with COFF 0
+ *	the index is negative and the write lands BEFORE the array, in
+ *	whatever global is declared next.  The symptom is not a diagnosable
+ *	error -- it is a preprocessor that mis-handles any byte above 127, in
+ *	comments and string literals as much as in code.
+ *
+ *	This port's char IS signed: the code generator emits movsbl for a
+ *	plain char and movzbl only for unsigned char (lib/pcc/pcc.i386/
+ *	local2.c, code.c).  The V7/x86 line this file came from left COFF 0
+ *	because its compiler zero-extended chars; ours does not, and copying
+ *	that decision here would import a bug the original did not have.
+ *	lib/cpp/README has the detail for anyone comparing the two.
+ */
+#if pdp11 | vax | mc68000 | tahoe | i386
 #define COFF 128
 #else
 #define COFF 0

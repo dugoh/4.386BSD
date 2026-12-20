@@ -1,0 +1,224 @@
+#!/bin/sh -
+#
+# 4.3BSD-Quasijarus/i386 release-making script.
+#
+# This file is freely redistributable.
+#
+#	@(#)maketape	4.36 (Berkeley) 12/6/03
+#
+#	usage: maketape releasedir
+#
+# The i386 counterpart of sys/vaxdist/maketape.  It runs ON the 4.3BSD
+# i386 system, because the release's tarballs are that system's own
+# output and a modern host cannot write them:
+#
+#	- the tarballs are 4.3BSD tar archives: old ASCII headers, blocked
+#	  20 records of 512 bytes (10240 bytes a record);
+#	- they are compressed with 4.3BSD compress(1) in the "strong"
+#	  format (magic 1f a1), the "slightly off gzip" the release's .Z
+#	  files use.
+#
+# GNU tar does not write that tar format and gzip does not write 1f a1;
+# the host's gzcompat only converts between strong-compress and gzip for
+# READING a release file.  So the machine that has the right tar and the
+# right compress makes them.
+#
+# Written into releasedir:
+#
+#	miniroot.Z	buildmini's file system, dd'd from /dev/r${miniroot}
+#	rootdump.Z	dump(8) of the root file system (/ line of fstab)
+#	usr.tar.Z	tar of /usr, without /usr/src
+#	srcsys.tar.Z	tar of /usr/src/sys
+#	src.tar.Z	tar of /usr/src, without sys
+#	usr.lst		the tar tv listing of each tarball
+#	srcsys.lst
+#	src.lst
+#
+# The boot medium -- fw.img (A:) and b.img (B:) -- is built where the
+# kernel is built, by vax386/mkfloppies.sh; it is not made here.
+#
+block=20
+tflag=cbf
+miniroot=wd2b
+
+if [ $# -gt 0 ]; then
+	releasedir=$1
+else
+	echo usage: $0 releasedir
+	exit 1
+fi
+if [ ! -d $releasedir ]; then
+	echo "maketape: $releasedir: not a directory"
+	exit 1
+fi
+releasedir=`cd $releasedir; pwd`
+
+sync
+
+#
+# THE ROOT FILE SYSTEM, from /etc/fstab's "/" line.  dump(8) wants the raw
+# device (the "r" node).  The fields are colon-delimited (4.3BSD's fstab
+# format, and the only one this libc's getfsent(3) parses), so the loop sets
+# IFS=':' and puts it back after; the body is a subshell (a redirected
+# while-loop), so the answer also has to be written to a file rather than
+# returned in a variable -- `rootdev=$dev` inside it disappears when the
+# loop ends.  (The first version used `awk '$2 == "/" {...}'` inside
+# backquotes: this shell expands $ inside backquotes even inside single
+# quotes, so awk saw ` == "/"` and bailed with a syntax error.  Measured,
+# both.)
+#
+oldifs=$IFS
+IFS=:
+while read dev fs junk
+do
+	if [ "x$fs" = "x/" ]; then
+		echo $dev
+	fi
+done < /etc/fstab > /tmp/maketape.root
+IFS=$oldifs
+rootdev=`cat /tmp/maketape.root`
+rm -f /tmp/maketape.root
+if [ "x$rootdev" = "x" ]; then
+	echo "maketape: no / line in /etc/fstab"
+	exit 1
+fi
+rrootdev=`echo $rootdev | sed 's|^/dev/|/dev/r|'`
+if [ ! -r $rrootdev ]; then
+	echo "maketape: $rrootdev: cannot read (raw node of $rootdev)"
+	exit 1
+fi
+
+#
+# dump(8) reads /etc/dumpdates at start-up even when -u is not given, and
+# faults when the file is absent (inititimes() returns early and leave
+# the idatev array NULL).  An installed 4.3BSD system has an empty one;
+# make sure.
+#
+if [ ! -f /etc/dumpdates ]; then
+	cp /dev/null /etc/dumpdates
+fi
+
+#
+# dump(8) treats its -f target as a TAPE: after 2300 feet at 160 bpi it
+# stops and asks "Is the new tape mounted and ready to go?".  A plain file
+# has no such end, so -s says the reel is big enough to hold the whole
+# root (20000 feet is about 340 MB; the root partition is 92 MB).  Without
+# it the first attempt wrote the dump up to the tape end and then sat at
+# the prompt for ever.  The key letters are processed in order, and each
+# of f and s takes the next argument, so the order is `0fs FILE SIZE`.
+#
+echo "Add image of mini-root file system"
+#
+# The miniroot filesystem the buildmini script made on the scratch disk's
+# second partition, copied out the way the VAX release did: 308 records of
+# 20 blocks (10240 bytes) is the whole newfs -s 6144 file system.
+#
+if [ ! -r /dev/r${miniroot} ]; then
+	echo "maketape: /dev/r${miniroot}: cannot read (miniroot on the scratch disk)"
+	exit 1
+fi
+rm -f ${releasedir}/miniroot ${releasedir}/miniroot.Z
+dd if=/dev/r${miniroot} count=308 bs=20b conv=sync of=${releasedir}/miniroot
+if [ $? != 0 ]; then
+	echo "maketape: dd of miniroot failed"
+	exit 1
+fi
+compress -s -f ${releasedir}/miniroot
+if [ $? != 0 ]; then
+	echo "maketape: compress of miniroot failed"
+	exit 1
+fi
+
+echo "Add full dump of the real file system"
+rm -f ${releasedir}/rootdump ${releasedir}/rootdump.Z
+/etc/dump 0fs ${releasedir}/rootdump 20000 $rrootdev
+if [ $? != 0 ]; then
+	echo "maketape: dump failed"
+	exit 1
+fi
+compress -s -f ${releasedir}/rootdump
+if [ $? != 0 ]; then
+	echo "maketape: compress of rootdump failed"
+	exit 1
+fi
+
+echo "Add tar image of /usr"
+#
+# The VAX was asked for an explicit list of /usr's subdirectories; the
+# same shape here, with the names this machine has (its /usr has share
+# where the VAX had games, msgs and local).  /usr/src is NOT included:
+# it is the two source tarballs below.
+#
+USRFILES="MAKEHOSTS adm bin dict games hosts include lib local man mdec \
+	msgs new old preserve pub share spool tmp ucb"
+USRARGS=
+for f in $USRFILES; do
+	if test -f /usr/$f || test -d /usr/$f; then
+		USRARGS="$USRARGS $f"
+	fi
+done
+if [ "x$USRARGS" = "x" ]; then
+	echo "maketape: nothing to tar in /usr"
+	exit 1
+fi
+rm -f ${releasedir}/usr.tar ${releasedir}/usr.tar.Z
+cd /usr
+tar cbf 20 - $USRARGS | compress -s > ${releasedir}/usr.tar.Z
+if [ ! -s ${releasedir}/usr.tar.Z ]; then
+	echo "maketape: tar of /usr failed"
+	exit 1
+fi
+
+echo "Add tar image of system sources"
+rm -f ${releasedir}/srcsys.tar ${releasedir}/srcsys.tar.Z
+cd /usr/src/sys
+tar cbf 20 - . | compress -s > ${releasedir}/srcsys.tar.Z
+if [ ! -s ${releasedir}/srcsys.tar.Z ]; then
+	echo "maketape: tar of /usr/src/sys failed"
+	exit 1
+fi
+
+echo "Add user source code"
+#
+# Every top-level entry of /usr/src except sys, which srcsys.tar.Z carries.
+# This is the VAX maker's rule (vax386/mksrcguest.sh): the release's list
+# plus whatever the port added at the top level -- etc.dist, usr.etc, and
+# the .list files -- FOUND rather than listed, so a new top-level file
+# cannot be forgotten.  The release's hardcoded SRCFILES list left those
+# out, and the i386 src.tar.Z was 381 members short of the VAX one: the
+# parity rule asks that both machines make the same tarball.
+#
+cd /usr/src
+SRCARGS=
+for f in *
+do
+	if [ "x$f" = "xsys" ]; then
+		continue
+	fi
+	if test -f $f || test -d $f; then
+		SRCARGS="$SRCARGS $f"
+	fi
+done
+if [ "x$SRCARGS" = "x" ]; then
+	echo "maketape: nothing to tar in /usr/src"
+	exit 1
+fi
+rm -f ${releasedir}/src.tar ${releasedir}/src.tar.Z
+tar cbf 20 - $SRCARGS | compress -s > ${releasedir}/src.tar.Z
+if [ ! -s ${releasedir}/src.tar.Z ]; then
+	echo "maketape: tar of /usr/src failed"
+	exit 1
+fi
+
+#
+# THE LISTINGS.  The release directory carries src.lst, srcsys.lst and
+# usr.lst beside the tarballs: the output of 4.3BSD tar's tv run over each
+# archive.  Made with the same tar, from the archives just written.
+#
+for n in usr srcsys src; do
+	compress -dc ${releasedir}/$n.tar.Z | \
+		tar tvf - > ${releasedir}/$n.lst
+done
+
+ls -l ${releasedir}
+sync

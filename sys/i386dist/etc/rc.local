@@ -1,0 +1,30 @@
+#!/bin/sh
+#
+# /etc/rc.local -- site-specific startup, run by /etc/rc just before it
+# exits.
+#
+#	4.3BSD's rc runs `sh /etc/rc.local' as its last act
+#	(sys/vaxdist/rc:120), and that is the documented place to put a local
+#	daemon or a site setting: it runs once, as root, after the standard
+#	startup and before anyone logs in.  This file existed in the release
+#	and had no counterpart here, so there was nowhere to put anything.
+#
+#	The release's own rc.local did two things as well: it rebuilt
+#	/etc/motd with the kernel's version string at the top, and it started
+#	timed, rwhod and routed if they had been enabled.  Neither is done
+#	here.  The motd is a file on the medium with its own first line, and
+#	none of those three daemons is in this port's userland -- starting a
+#	program that is not installed prints "not found" onto the console at
+#	every boot, which teaches a reader to ignore the console.
+#
+#	So this file does nothing, and says so rather than being absent.  An
+#	absent rc.local is indistinguishable from one that failed to install,
+#	and rc would print "cannot open" onto the console for both.
+#
+#	A site that wants to start something adds it below.  Anything that
+#	writes to the console must open /dev/console itself: init's runcom()
+#	dup2s the root directory over fds 1 and 2 before running rc, so
+#	ordinary stdout goes nowhere.
+#
+
+exit 0

@@ -1,0 +1,8 @@
+#
+# devices.i386 -- block major numbers for the device names config accepts
+# in "root on wd0" and "swap on wd0b".  The order is i386/conf.c's bdevsw:
+# major 0 is wd, major 1 is fd.  KX386 uses "swap generic", so this file is
+# only read when a description names a device.
+#
+wd	0
+fd	1

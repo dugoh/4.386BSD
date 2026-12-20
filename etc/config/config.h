@@ -87,7 +87,10 @@ struct device {
 #define QUES	-1	/* -1 means '?' */
 #define	UNKNOWN -2	/* -2 means not set yet */
 	int	d_dk;			/* if init 1 set to number for iostat */
-	int	d_flags;		/* nlags for device init */
+	int	d_flags;		/* flags for device init */
+	int	d_portn;		/* i/o base port, from "port N" */
+	int	d_irq;			/* interrupt line, from "irq N" */
+	int	d_drq;			/* dma channel, from "drq N" */
 	struct	device *d_next;		/* Next one in list */
 };
 #define TO_NEXUS	(struct device *)-1
@@ -109,6 +112,7 @@ int	machine;
 char	*machinename;
 #define	MACHINE_VAX	1
 #define	MACHINE_TAHOE	2
+#define	MACHINE_I386	3
 
 /*
  * For each machine, a set of CPU's may be specified as supported.
@@ -156,6 +160,9 @@ int	seen_vba;
 struct	device *connect();
 struct	device *dtab;
 dev_t	nametodev();
+int	i386_ioconf();
+int	i386_headers();
+
 char	*devtoname();
 
 char	errbuf[80];

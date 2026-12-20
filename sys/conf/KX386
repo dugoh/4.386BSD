@@ -1,0 +1,225 @@
+#
+# KX386 -- 4.3BSD on the i386, booted by the KX386 console cartridge.
+#
+# This is a config(8) machine description in 4.3BSD's form.  The ordering
+# matters as it does there: a controller is declared before the devices
+# that hang off it, because the table config emits is walked in order and a
+# device cannot attach to something that is not there yet.
+#
+# What is different from 4.3BSD's GENERIC, and why:
+#
+#   The VAX finds its own hardware.  A controller is asked "what is on
+#   you?" and answers.  That is autoconfiguration proper, and it needs a
+#   bus driver per bus (uba, mba) to do the asking.  An ISA machine has no
+#   such thing: the addresses are the specification.  So here a device
+#   attaches at the address this file gives it, and the driver's probe
+#   confirms that something plausible answers there rather than a bus
+#   discovering it.  That is the honest model for this hardware, and it is
+#   why the addresses are here and not in the drivers.
+#
+machine		"i386"
+cpu		"i386"
+ident		"KX386"
+timezone	0	# UTC, no daylight saving
+maxusers	8
+
+# The system this description builds.  4.3BSD's GENERIC says "config
+# vmunix swap generic", and config(8) links i386/swapgeneric.c for that
+# form: it names partition b of all four IDE disks (wd0b-wd3b), moves the
+# root disk's swap first in setconf(), and leaves the rest for `swapon -a'
+# over /etc/fstab.  An explicit list works the same way 4.3BSD's multi-swap
+# configurations do -- "root on wd0 swap on wd0 and wd1 and wd2 and wd3"
+# generates swapvmunix.c with those entries, which the kernel's swap code
+# interleaves in dmmax chunks (sys/vm_swp.c) -- and needs no change here.
+config		vmunix		swap generic
+
+# INET is the Internet protocol family: netinet/*.c in sys/conf/files are
+# "optional inet", so this one word is what puts the whole TCP/IP stack in
+# the kernel -- and what defines INET, which every one of those files tests.
+# Without it they compile to nothing at all, which is why ftp and tip had no
+# socket layer to link against.
+#
+# QUOTA is on now: quota_kern.c, quota_ufs.c, quota_sys.c and quota_subr.c
+# are in the file list as "optional quota", and the UFS sources -- upstream's,
+# unmodified -- already call chkdq() everywhere inside "#ifdef QUOTA".  So
+# this word is the whole of enabling it, which is what 4.3BSD's config does
+# with the same word.
+#
+# Still off: NS (Xerox NS, whose domain would need the treatment INET got).
+options		"KX386"
+options		INET
+options		QUOTA
+
+#
+# SELFTEST -- the boot self-test.
+#
+#	ON here, because the gate's whole method is to boot a kernel and read
+#	what it says about itself: 614 host checks plus ~670 the kernel makes
+#	at boot.  Turning it off in this file would leave the gate blind.
+#
+#	It is an OPTION so that a kernel for a real machine can be built
+#	without it.  Nobody who booted 4.3BSD ever saw a screen of "ok" lines:
+#	a 4.3BSD kernel printed its memory and its devices and then ran init.
+#	This one prints several hundred check results and then runs init, and
+#	on a floppy it also CREATES FILES on the root medium to test namei.
+#	That is a test harness, not a kernel, and it should not be in the
+#	kernel a person uses.
+#
+#	What stays either way: a FAILED check still prints, and the machine
+#	still ends with KERNEL FAIL.  Hiding the passing lines is the point;
+#	hiding a failure would be lying about the boot.
+#
+#	Build without it:
+#
+#	    make a copy of this file without the SELFTEST line and run
+#	    config(8) on it
+#
+options		SELFTEST
+
+# X87_IRQ13 selects the LEGACY x87 exception path, for a 386 with a 387.
+#
+# The two mechanisms are a property of the CPU, not a preference:
+#
+#   486 and later	CR0.NE exists.  An unmasked x87 error takes #MF
+#			(vector 16), synchronously, with the saved pc AT
+#			the faulting instruction.  This is the default.
+#
+#   a 386 with a 387	CR0.NE DOES NOT EXIST -- bit 5 of CR0 is reserved
+#			and a 386 may take #GP on the write.  An unmasked
+#			error asserts FERR#, the board routes it to IRQ13,
+#			and it arrives as an ordinary asynchronous interrupt
+#			with the pc already past the instruction.
+#
+# Without this option the kernel sets CR0.NE and checks that it stuck; if it
+# did not (an emulator whose 386 model ignores the write) it falls back to
+# IRQ13 and says so.  That fallback is for emulators.  On real 386 hardware
+# THIS OPTION IS THE ANSWER, because the unconditional NE write is itself the
+# fault: the reserved-bit #GP happens before anything can notice.
+#
+# So build a 386 kernel with:
+#
+#	options		X87_IRQ13
+#
+# and it will not touch CR0.NE at all.
+#
+# options	X87_IRQ13
+#
+# SLIP: a pseudo-device, not an option.  4.3BSD's config writes sl.h from
+# "pseudo-device sl", and NSL in that header is what puts slopen/slinput/
+# slstart into linesw[SLIPDISC]; sys/conf/files's "net/if_sl.c optional sl"
+# then includes the driver.  slattach needs both and a tty to attach to.
+pseudo-device	sl 1
+
+# The loopback interface is the same arrangement: one pseudo-device, so
+# loop.h says NLOOP 1 and init_main.c calls loattach().
+pseudo-device	loop 1
+
+#
+# Pseudo-terminals.  No hardware and nothing to probe: config's third kind
+# of declaration, "pseudo-device <name> <count>", which becomes NPTY in the
+# generated pty.h.  tty_pty.c sizes pt_tty[] and every minor-number check
+# from NPTY, so this number is the number of /dev/ptyNN pairs MAKEDEV makes.
+#
+# 32 is what a machine with logins needs: 16 pty pairs was 4.3BSD's GENERIC,
+# and every xterm, every script(1) and every rlogin session takes one.
+#
+pseudo-device	pty 32
+
+# The ISA bus itself.  A controller line with no address is the bus
+# marker, and "at isa?" on every device below attaches to it; 386BSD's
+# config has the same line in GENERICISA for the same reason.  The bus
+# has no probe and no entry in the attachment table.
+controller	isa0
+
+# The interrupt controller and the interval timer.  Everything else
+# attaches here; without them nothing is delivered.
+controller	pc0	at isa? port 0x20 irq 0
+
+# The console.  com1 is the serial line the firmware talks on and the one a
+# terminal is attached to.
+device		cons0	at isa? port 0x3f8 irq 4 flags 1
+
+# A second serial line, on the address and interrupt COM2 sits at.  Unit 1
+# because the PC names its ports that way: com0 is COM1 at 0x3f8, which is
+# the console above and is served by cons.c because a console has to work
+# before there is a tty layer; com1 is COM2 at 0x2f8, and this is the start
+# of a real serial driver rather than a polled console.
+#
+# It is not the console and nothing depends on it.  Comment it out and
+# com.c leaves the build -- which is what "configurable" has to mean for a
+# serial port as much as for a disk.
+device		com1	at isa? port 0x2f8 irq 3 flags 1
+
+# The text framebuffer.  Present on every machine that can run this, so it
+# is not conditional, but it is a device like any other.
+device		vga0	at isa? port 0x3b0
+
+# The PC keyboard.  The other half of the console: cons.c already mirrors
+# every console character into the framebuffer above, so with this a machine
+# needs no serial terminal to be used -- boot messages on the screen, typing
+# accepted from the keyboard.  Without it the console can only be answered by
+# something on COM1, and a PC with a monitor and no terminal sits at a login
+# prompt nobody can type at.
+device		kbd0	at isa? port 0x60 irq 1
+
+# Hard disk: an ATA drive on the primary channel.  It is called wd because
+# that is the name 4.3BSD gives its ST506/ESDI driver, and the unit number
+# the device nodes will use comes from this line.
+disk		wd0	at isa? port 0x1f0 irq 14 flags 1
+#
+# A second drive on the same channel -- master and slave, which is what the
+# DRV bit in the drive/head register selects and what wd.c already reads from
+# the minor number.  On this machine it is the install target: os.img on
+# -hda is the medium you booted from, target.img on -hdb is where an
+# installation goes.
+#
+# It has to be declared even when no drive answers, because NWD comes from
+# this file and wdopen() refuses a unit >= NWD.  Without it /dev/wd1a and
+# /dev/rwd1a exist as nodes and every open returns ENODEV.
+#
+disk		wd1	at isa? port 0x1f0 irq 14 flags 1
+
+# The secondary ATA channel: wd2 master and wd3 slave, at the second
+# channel's port (0x170) and its own interrupt line (15).  wd's unit
+# number selects the channel (unit >> 1) and the drive on it (unit & 1),
+# so these two are the same driver on the other cable.  The scratch disk
+# the release maker writes its output to is attached here (-hdc), while
+# wd0 stays the medium and wd1 the installed target.
+disk		wd2	at isa? port 0x170 irq 15 flags 1
+disk		wd3	at isa? port 0x170 irq 15 flags 1
+
+# Floppy: the cartridge drive, unit 0, which is where the firmware lives.
+disk		fd0	at isa? port 0x3f0 irq 6 drq 2 flags 1
+
+# The parallel port.  lpt because that is the name 4.3BSD gives its
+# line-printer driver, and it is a printer port: the driver does the column
+# tracking and tab expansion a printer cannot do for itself.  lpt0 is the
+# interrupt-driven one: its /ACK line is irq 7, and the handler is
+# established in lptprobe() with LPC_IRQEN enabled only while output waits
+# behind a busy printer.
+device		lpt0	at isa? port 0x378 irq 7 flags 0
+
+# The polled parallel port, 386BSD's lpa(4).  The same driver without the
+# interrupt: 386BSD's GENERICISA puts lpt on the monochrome port and lpa on
+# the others, and this machine description follows that split, with lpt0
+# kept on the port QEMU attaches its parallel pipe to.  A machine without a
+# port at 0x3bc simply reports lpa0 not present.
+device		lpa0	at isa? port 0x3bc flags 0
+
+# Network: an NE2000-compatible card.  Comment this line out and the kernel
+# is built without it -- that is the point of a config file.
+device		we0	at isa? port 0x300 irq 9 flags 1
+
+# The other network card, a 3Com EtherLink (3C501): VirtualBox's ISA NIC,
+# which is what the VirtualBox test machine has.  0x280 is its usual
+# alternate address and is chosen to stay clear of the NE2000's probe at
+# 0x300 (the 3C501's registers 0x00-0x05 overlap the NE2000's command
+# register, so an NE2000 probe at 0x300 would write into its station
+# address).  The two drivers can be in the same kernel: each probe answers
+# for its own address, and a machine has one of them at most.
+device		el0	at isa? port 0x280 irq 5 flags 1
+
+# Table sizes are not here, and that is the point: 4.3BSD's config states the
+# system's size once, as "maxusers", and sys/conf/param.c derives NPROC,
+# NINODE, nfile and the rest from it.  This file used to list them all by
+# hand beside maxusers -- two ways to say one thing -- and they had drifted.

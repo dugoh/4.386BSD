@@ -1,0 +1,287 @@
+#!/bin/sh
+#
+# V386 rc -- after 4.3BSD's sys/vaxdist/rc, for the machine this port is.
+#
+#	4.3BSD's rc is written for a distribution with a root file system, a
+#	separate /usr, swap and a full userland.  This one keeps the parts
+#	that mean something here and says what it does not do, rather than
+#	leaving a reader to wonder whether something is missing by accident.
+#
+#	To the console, not to stdout.  init's runcom() dup2s the root
+#	directory over fds 1 and 2 before running rc, so anything rc writes
+#	to stdout is discarded -- that is 4.3BSD's own code and it is
+#	deliberate.  A message meant to be seen names its destination, which
+#	is what 4.3BSD's own rc files do.
+#
+#
+#	THE PATH IS 4.3BSD's, CHARACTER FOR CHARACTER.
+#
+#	sys/vaxdist/rc, line 2:
+#
+#		PATH=/etc:/bin:/usr/ucb:/usr/bin; export PATH
+#
+#	/etc first because this script runs the privileged tools by bare
+#	name -- fsck, swapon, savecore -- and they live there; then /bin;
+#	then /usr/ucb BEFORE /usr/bin, which is the release's order and its
+#	deliberate choice where a name exists in both.
+#
+#	This used to end in /usr/sbin and to have /usr/ucb last.  Neither
+#	was 4.3BSD's: /usr/sbin is a System V directory, and a 4.3BSD
+#	machine has no such thing -- nor a /sbin, which this port used to
+#	create empty.  A directory that exists and holds nothing is worse
+#	than one that does not exist, because it makes a reader guess what
+#	was meant to be in it.
+#
+PATH=/etc:/bin:/usr/ucb:/usr/bin
+export PATH
+HOME=/
+export HOME
+
+#
+# The file system check, as 4.3BSD's rc does it: only on an automatic
+# reboot, and with its exit codes intact.  fsck -p reads /etc/fstab and
+# preens every rw entry in pass-number order -- preen mode fixes what can
+# be fixed without asking and exits non-zero when it cannot.
+#
+# On this machine /etc/fstab names the root and a swap area and nothing
+# else.  The root's entry carries pass number 0, so fsck -p skips it and
+# is silent.  That is correct rather than broken: 4.3BSD's rc checks the
+# root from the kernel's read-only mount, and this port mounts root
+# read-write in main() and never remounts.  Checking a file system that is
+# mounted writable would be worse than not checking it: measured, the
+# guest's fsck "corrected" the live root and the boot stopped at "RUN fsck
+# MANUALLY".  When /usr becomes a partition of its own, its pass number
+# brings it into the check without this line being touched.
+#
+if [ $1x = autobootx ]
+then
+	echo Automatic reboot in progress...		>/dev/console
+	date						>/dev/console
+	fsck -p						>/dev/console 2>&1
+	case $? in
+	0)
+		date >/dev/console
+		;;
+	2)
+		exit 1
+		;;
+	4)
+		reboot -n
+		;;
+	8)
+		echo "Automatic reboot failed... help!" >/dev/console
+		exit 1
+		;;
+	12)
+		echo "Reboot interrupted" >/dev/console
+		exit 1
+		;;
+	*)
+		echo "Unknown error in reboot" > /dev/console
+		exit 1
+		;;
+	esac
+else
+	date >/dev/console
+fi
+
+#
+# The mounted file systems, in /etc/mtab.
+#
+# 4.3BSD's rc does this immediately after the file system check:
+#
+#	umount -a
+#	: >/etc/mtab
+#	mount -f (awk, on the root line of /etc/fstab, gives the device) /
+#	swapon -a
+#	mount -a
+#
+# and the operative line is mount -f: the -f (fake) flag records the entry
+# in /etc/mtab without calling mount(2), which is exactly right for a file
+# system the kernel mounted at boot and that cannot be mounted again.  Without
+# it, mount with no arguments prints nothing at all, which reads as "mount is
+# broken" rather than "nothing is recorded".
+#
+# The root device is taken from the line whose second field is "/", the
+# way 4.3BSD's rc does it with awk -F: -- but split by the shell itself:
+# the boot floppy has neither awk, sed nor cut, only the shell, and its rc
+# is this file.  read with IFS=':' is that split, and it also copes with
+# the colon-delimited fstab 4.3BSD uses.  (This block used to trust get(8)'s
+# root line being first and read its first whitespace word; with colons that
+# word is the whole line.)  umount -a and mount -a have nothing to do here
+# for the same reason the port's rc does not remount the root: there is one
+# file system and the kernel mounted it.
+#
+if test -r /etc/fstab
+then
+	#
+	# read cannot take a redirected file as a simple command on this
+	# shell -- it reports "illegal io" and reads the console instead --
+	# but a redirected while-loop is a compound command and works, as
+	# maketape's own read loop does.  The body is a subshell, so nothing
+	# set inside it outlives the loop; only the mount(8) it runs matters.
+	#
+	oldifs=$IFS
+	IFS=:
+	while read rootdev rootfs junk
+	do
+		case "$rootfs" in
+		/)	;;
+		*)	continue ;;
+		esac
+		#
+		# rm, not ": >/etc/mtab".  A redirect on a builtin is not
+		# applied on this shell -- measured: ": >/tmp/t1" creates
+		# nothing at all and ": >/tmp/t2" leaves an existing file its
+		# original length -- so the old line left the PREVIOUS boot's
+		# entry in place.  An installed system then showed two roots,
+		# "wd0a on /" from the medium it was installed from and
+		# "wd1a on /" from the disk it was booting.  mount(8) creates
+		# the file itself.
+		#
+		rm -f /etc/mtab
+		if mount -f "$rootdev" / 2>/dev/null
+		then
+			echo "root file system: $rootdev on /" >/dev/console
+		else
+			echo "rc: could not record $rootdev in /etc/mtab" >/dev/console
+		fi
+		break
+	done < /etc/fstab
+	IFS=$oldifs
+fi
+
+#
+# Swap, as 4.3BSD's rc does it: swapon -a turns on every `swap' entry in
+# /etc/fstab.  This machine's fstab names /dev/wd0b and nothing else, and
+# partition b of the root disk is where the medium's label already puts the
+# swap area (32512 blocks, 16MB).
+#
+# -a rather than naming the device, because that is upstream's line and
+# because it exercises getfsent(3) as well as swapon(2): the command has to
+# read fstab, find the swap entry, and call the system call with it.
+#
+# The kernel starts with NO swap enabled -- which is 4.3BSD's arrangement
+# too, init_main.c says "some of this space will not be available until a
+# swapon()" -- so this line is what makes the swap area real.  The boot
+# self-test enables and disables it again to check the I/O, which is why this
+# still finds a device that has not been turned on.
+#
+#
+#	A CRASH DUMP HAS TO BE SAVED BEFORE THE SWAP IS TURNED ON, because
+#	the dump lives in the swap partition and swapon -a is the thing that
+#	gives it back to the pager.  4.3BSD's rc does the same, for the same
+#	reason, and in the same place.
+#
+#	Running it unconditionally is deliberate: the usual case is that
+#	there was no crash, and then savecore finds no magic number and exits
+#	without writing anything.  Its output goes to the console rather than
+#	nowhere, because when there HAS been a crash this is the only thing
+#	that will ever tell the operator what happened -- and by the time they
+#	think to look, the message is a file.
+#
+#
+#	AND A FAILED SAVECORE MUST STOP THE SWAP, not merely be reported.
+#	savecore exits nonzero when it refused the dump (it is from another
+#	system) or could not write it whole, and in both cases the dump is
+#	still in the swap area.  Running swapon -a after that hands those
+#	pages to the pager and destroys the evidence -- so the message the
+#	boot prints is "a dump is here and unsaved", which is the operator's
+#	one chance to run savecore by hand.
+#
+#	A missing /usr/crash is a broken medium, not a crash: it is reported
+#	and the swap goes on, because a machine that never swaps cannot run.
+#
+#
+# --- the markers below let the boot floppy cut this block ---------------------
+#
+#	The floppy's rc is generated from THIS file (vax386/mkfloppies.sh,
+#	mk_rc), and that medium has no swap partition, no swapon(1) and no
+#	savecore(8): it boots, hands the console to a shell, and installs.  Run
+#	verbatim, this block would print "savecore: /etc/savecore is missing"
+#	and "swapon: not found" on a medium that is working correctly.
+#
+#	So the cut is made BETWEEN NAMED MARKERS, not at a line number: mk_rc
+#	finds each marker exactly once, checks that BEGIN precedes END, and
+#	dies if either is missing.  A block that moves in a later edit is then
+#	a build failure with a named cause, not a silently shifted cut that
+#	leaves half a swap block in the floppy's rc.  The markers are comments:
+#	this file still runs them as nothing.
+#
+#@BEGIN-SWAP
+sc=0
+if [ ! -x /etc/savecore ]; then
+	echo "savecore: /etc/savecore is missing, dump not checked" >/dev/console
+elif [ ! -d /usr/crash ]; then
+	echo "savecore: no /usr/crash, dump not saved" >/dev/console
+else
+	savecore /usr/crash >/dev/console 2>&1 || sc=$?
+fi
+if [ "$sc" != 0 ]; then
+	echo "swap: NOT enabled -- a crash dump is unsaved in swap" >/dev/console
+else
+swapon -a >/dev/console 2>&1
+case $? in
+0)	echo "swap: enabled from /etc/fstab" >/dev/console ;;
+*)	echo "swap: swapon failed, exit $?" >/dev/console ;;
+esac
+fi
+#@END-SWAP
+
+#
+# The standard daemons.  4.3BSD's rc starts update, cron and accounting
+# here --
+#
+#	echo -n standard daemons:	>/dev/console
+#	update;			echo -n ' update'	>/dev/console
+#
+# -- and of those this machine has only update.
+#
+# It is not decoration.  update(8) arms setitimer(ITIMER_REAL) for 30
+# seconds and syncs on the alarm, and that is the *only* thing that flushes
+# a delayed write on an idle system: bdwrite() hands the block to the cache
+# and nothing else ever comes back for it until getblk() needs that buffer
+# or someone calls sync(2).  Measured, before this line existed: a directory
+# created, twelve seconds of quiet, power cut -- and the inode's size was
+# still 0 on the disk, so fsck found a ZERO LENGTH DIRECTORY.  The same
+# window is 4.3BSD's, but 4.3BSD closes it within thirty seconds.
+#
+# It forks and exits, so it returns here immediately, exactly as upstream's
+# does.  Its stdout and stderr are closed by init's runcom() anyway.
+#
+update
+echo "standard daemons: update." >/dev/console
+
+#
+# What 4.3BSD's rc has left to do is mount -a, and that does not apply here:
+# this port has one mounted file system -- the root, mounted by the kernel.
+# swapon -a runs above, now that there is a swapon(2).
+#
+# The mtab entry that mount -f records above is the part of upstream's
+# sequence that does have a meaning here, so that much is done.
+#
+# So the last thing rc does is say what this machine is.
+#
+echo "V386: 32-bit protected mode, task switching" >/dev/console
+
+#
+# And then hand over to rc.local, which is where a site puts its own
+# startup.  This is 4.3BSD's own last act (sys/vaxdist/rc:120, `sh
+# /etc/rc.local'), and it was missing here: without it a distribution has
+# no documented place to start a local daemon or set a site parameter, and
+# a person adding one would have to edit rc itself and lose it on the next
+# upgrade.
+#
+#	The -f guard and its message are this port's, not 4.3BSD's: upstream
+#	calls `sh /etc/rc.local' unconditionally, and when the file is
+#	missing sh writes "cannot open" to a stderr that init's runcom() has
+#	already dup2'd the root directory over.  A silent no-op and an
+#	unwritten diagnostic look the same to a reader, so this one says
+#	which it is.
+#
+if [ -f /etc/rc.local ]; then
+	sh /etc/rc.local
+else
+	echo "rc: /etc/rc.local is missing; no site startup was run" >/dev/console
+fi
+exit 0

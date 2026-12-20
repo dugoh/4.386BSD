@@ -22,9 +22,28 @@ HDRS=	gprof.h ${MACHINE}.h
 SRCS=	gprof.c arcs.c dfn.c lookup.c ${MACHINE}.c hertz.c \
 	printgprof.c printlist.c
 OBJS=	gprof.o arcs.o dfn.o lookup.o ${MACHINE}.o hertz.o \
-	printgprof.o printlist.o
+	printgprof.o printlist.o xdis.o
 
 all: gprof
+
+#
+#	xdis.o -- THE i386 DECODER, SHARED WITH adb AND dbx.
+#
+#	findcall() in i386.c walks each routine's text to find call
+#	instructions, and on the i386 an instruction's length is not readable
+#	from its opcode byte -- the same reason the VAX code walks a mode
+#	byte and this port needs a decoder.  The decoder is the one
+#	usr/src/lib/xdis/xdis.c already is, tested against GNU objdump on
+#	this port's own objects, and linked by adb and dbx too; a second copy
+#	would drift.
+#
+#	-DXDIS_LIB drops that file's main().  The path is relative because
+#	make runs here, and usr/src/lib is where lib.tar puts the library
+#	sources on the installed machine.
+#
+xdis.o: ../../lib/xdis/xdis.c
+	@echo "compiling xdis.c"
+	@${CC} ${CFLAGS} -DXDIS_LIB -c ../../lib/xdis/xdis.c -o xdis.o
 
 gprof: ${OBJS} ${LIBC}
 	${CC} -o $@ ${CFLAGS} ${OBJS}

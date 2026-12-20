@@ -4,7 +4,11 @@
 .\"
 .\"	@(#)ftp.1	6.10 (Berkeley) 6/12/03
 .\"
-.TH FTP 1C "June 12, 2003"
+.\"	PORT: 4.3BSD-Quasijarus's ftp.1, with the options and the command
+.\"	added to the i386 client: -b, -p, -o, -u and -w, the passive
+.\"	command, and the exit status reported in DIAGNOSTICS.
+.\"
+.TH FTP 1C "December 15, 2026"
 .UC 5
 .SH NAME
 ftp \- ARPANET file transfer program
@@ -20,6 +24,16 @@ ftp \- ARPANET file transfer program
 .B \-n
 ] [
 .B \-g
+] [
+.B \-b
+] [
+.B \-p
+] [
+.BI \-o " remote-file"
+] [
+.BI \-u " user"
+] [
+.BI \-w " password"
 ] [
 .B host
 ]
@@ -436,6 +450,17 @@ option is on (default),
 will also attempt to automatically log the user in to
 the FTP server (see below).
 .TP
+.B passive
+Toggle passive mode.
+In passive mode,
+.I ftp
+connects to a data port on the server, using the
+FTP protocol's PASV command, rather than listening for a
+connection from the server.
+This is useful when the server cannot open a connection to
+the local machine.
+The default is active mode.
+.TP
 .B prompt
 Toggle interactive prompting.  Interactive prompting
 occurs during multiple file transfers to allow the
@@ -659,6 +684,10 @@ If the file name \*(lq\-\*(rq is specified, the
 (for reading) or
 .B stdout
 (for writing) is used.
+Messages that
+.I ftp
+would otherwise write to the standard output are written to the
+standard error during the transfer.
 .TP
 2)
 If the first character of the file name is \*(lq|\*(rq, the
@@ -772,6 +801,54 @@ option enables debugging.
 The
 .B \-g
 option disables file name globbing.
+.PP
+The
+.B \-b
+option sets the file transfer type to binary image before a
+connection is made; the TYPE command is sent to the server
+when the login is completed.
+.PP
+The
+.B \-p
+option enables passive mode: data connections are made by
+.I ftp
+to the server, using the PASV command, rather than by the
+server to
+.IR ftp .
+The
+.B passive
+command toggles the same mode.
+.PP
+The
+.BI \-o " remote-file"
+option causes
+.I ftp
+to retrieve
+.I remote-file
+and write it to the standard output, and then exit without
+entering the command interpreter.
+The local file name is \*(lq\-\*(rq; messages are written to the
+standard error, as described under \*(lqFILE NAMING
+CONVENTIONS\*(rq.
+.PP
+The
+.BI \-u " user"
+option supplies the user name for the automatic login, in place
+of the name from the
+.I .netrc
+file or the one prompted for.
+If
+.B \-n
+has been given, the user name still causes the login to be
+attempted.
+.PP
+The
+.BI \-w " password"
+option supplies the password for the automatic login.
+If the server requires a password and none is given with
+.BR \-w ,
+.I ftp
+prompts for it.
 .SH "THE .netrc FILE"
 The .netrc file contains login and initialization information
 used by the auto-login process.
@@ -830,6 +907,11 @@ is defined, it is automatically executed as the last step in the
 auto-login process.
 .SH "SEE ALSO"
 ftpd(8)
+.SH DIAGNOSTICS
+Exit status is 0 if all commands succeeded, and 1 if a connection
+could not be made, the login was refused, a file transfer failed
+or was incomplete, or a shell command used as a local file name
+exited with a non-zero status.
 .SH BUGS
 Correct execution of many commands depends upon proper behavior
 by the remote server.

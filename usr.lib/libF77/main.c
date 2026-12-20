@@ -155,5 +155,9 @@ if (act->mesg)
 		}
 	putc('\n', units[STDERR].ufd);
 	}
+#ifdef i386
+f77_abort( s, act->core, 2 );
+#else
 f77_abort( s, act->core );
+#endif i386
 }

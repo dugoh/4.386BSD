@@ -6,6 +6,13 @@
  *	@(#)subr_rmap.c	7.2 (Berkeley) 2/27/88
  */
 
+/*
+ * 4.3BSD includes dir.h, user.h, proc.h, text.h and kernel.h here.  None of
+ * them is used: the resource-map code only needs printf() and panic().  They
+ * are dropped rather than stubbed so that this file compiles without a
+ * process table that does not exist yet.  When those headers arrive, the
+ * includes can come back exactly as 4.3BSD has them.
+ */
 #include "param.h"
 #include "systm.h"
 #include "map.h"
@@ -14,6 +21,10 @@
 #include "proc.h"
 #include "text.h"
 #include "kernel.h"
+/*
+ * dmmax lives in dmap.h, which 4.3BSD's rmap code reaches through vm.h.
+ * This kernel has no vm.h yet, so it is included directly.
+ */
 
 /*
  * Resource map handling routines.

@@ -46,6 +46,25 @@ allo( p, q ) NODE *p; struct optab *q; {
 		resc[i].in.op = REG;
 		resc[i].tn.rval = freereg( p, n&(NAMASK|NEVEN) );
 		resc[i].tn.lval = 0;
+		/*
+		 *	The one machine-dependent need in this file: stamp
+		 *	the type of the expression on the scratch node.
+		 *
+		 *	reclaim() re-stamps it later, but expand() runs first,
+		 *	and a machine-dependent adrput() may need the type
+		 *	before that.  On the i386 a float or double "register"
+		 *	N is the x87 frame slot fpregaddr(N) and a general
+		 *	register otherwise; with the type left over from
+		 *	whatever expression last used the node, a double
+		 *	result was stored to %eax -- not an address x87 can
+		 *	write to -- and a nested float expression then read a
+		 *	slot nothing had written.
+		 *
+		 *	VAX and Tahoe ignore the type for REG addressing, so
+		 *	this changes nothing for them; it only removes the
+		 *	nondeterminism that this port could see.
+		 */
+		resc[i].in.type = p->in.type;
 #ifdef FLEXNAMES
 		resc[i].in.name = "";
 #else
@@ -69,6 +88,7 @@ allo( p, q ) NODE *p; struct optab *q; {
 		resc[i].in.op = REG;
 		resc[i].tn.rval = freereg( p, n&NBMASK );
 		resc[i].tn.lval = 0;
+		resc[i].in.type = p->in.type;	/* see the first loop */
 #ifdef FLEXNAMES
 		resc[i].in.name = "";
 #else
@@ -126,8 +146,55 @@ freetemp( k ){ /* allocate k integers worth of temp space */
 # ifndef BACKTEMP
 	int t;
 
+	/*
+	 *	TEMPORARIES START BELOW THE x87 BAND TOO.
+	 *
+	 *	tmpoff comes from baseoff, which is whatever autooff was when
+	 *	the block began -- and a function with no automatics has
+	 *	baseoff 0, so its temporaries would be handed out from -4(%ebp)
+	 *	downward, straight into the -64..-128 band that fpregaddr()
+	 *	and fpreg_cw() address by register number.  The clamp in
+	 *	pftn.c keeps AUTOMATICS out; this keeps the other half out.
+	 *
+	 *	maxoff follows automatically, because it is the maximum of the
+	 *	offsets actually handed out, so the frame grows rather than the
+	 *	temporary landing under %esp.
+	 */
+	if( tmpoff < FPREG_RESERVE ) tmpoff = FPREG_RESERVE;
+
+	/*
+	 *	PORT: align to the SIZE OF THE BLOCK, not to ALDOUBLE.
+	 *
+	 *	ALDOUBLE is 32 bits in this port's macdefs.h -- a double is
+	 *	four-byte aligned, matching the VAX and keeping struct layout
+	 *	unchanged.  But the rounding HERE is not about the alignment
+	 *	of a double in memory; it is what stops a multi-word temporary
+	 *	from OVERLAPPING the object the frame already ends on.
+	 *
+	 *	Measured in libm's exp(), whose frame had an int `k' at
+	 *	-48(%ebp) (occupying -48..-45) and 52 bytes of automatics
+	 *	below it:
+	 *
+	 *		tmpoff = 52 bytes = 416 bits
+	 *		SETOFF( 416, ALDOUBLE=32 )  -> 416, unchanged
+	 *		t = 416 bits = 52 bytes
+	 *		tmpoff += 2*32 = 480 bits
+	 *
+	 *	so the eight-byte temporary went to -52(%ebp) and spanned
+	 *	-52..-45, straight across k.  `fstpl -52(%ebp)' then wrote the
+	 *	high half of a polynomial term over `k', and exp returned 0
+	 *	for every input: FCVS fm099 939-942 and 959-960.
+	 *
+	 *	Rounding to the block size puts it at 448 bits = 56 bytes,
+	 *	spanning -56..-49, clear of k.  Verified by patching the
+	 *	emitted assembly to use -80 and watching exp(0) become 1.0.
+	 *
+	 *	k*SZINT rather than a literal 64 bits: the same reasoning
+	 *	applies to any multi-word temporary, and this is the one
+	 *	quantity that is actually known here.
+	 */
 	if( k>1 ){
-		SETOFF( tmpoff, ALDOUBLE );
+		SETOFF( tmpoff, k*SZINT );
 		}
 
 	t = tmpoff;
@@ -191,6 +258,25 @@ usable( p, n, r ) NODE *p; {
 
 	/* checks, for the moment */
 	if( !istreg(r) ) cerror( "usable asked about nontemp register" );
+
+	/*
+	 *	A byte value cannot live in a register that has no byte form.
+	 *
+	 *	%esi and %edi have %si and %di but no %sil or %dil: the byte
+	 *	registers are only al, cl, dl and bl.  ccom keeps narrow values
+	 *	sign-extended in a full register and names them narrowly only
+	 *	when an instruction needs a byte operand, at which point
+	 *	widenick() answers with the full name because there is no byte
+	 *	column -- and the assembler refuses the result.  That refusal
+	 *	is right; the fault is that a char was put in a register that
+	 *	cannot be spelled as a byte in the first place.
+	 *
+	 *	Restricted to general registers (r < STKREG) and to general
+	 *	needs (NAMASK): an x87 slot is never the home of a char.
+	 */
+	if( (n & NAMASK) && r >= NBYTEREG && r < STKREG &&
+	    (p->in.type == CHAR || p->in.type == UCHAR) )
+		return(0);
 
 	if( ISBUSY(r) ) return(0);
 	if( isbreg(r) ){

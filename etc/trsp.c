@@ -312,19 +312,47 @@ spp_trace(act, ostate, asp, sp, si, req)
 	}
 	printf(" -> %s", tcpstates[sp->s_state]);
 
-	/* print out internal state of sp !?! */
+	/*
+ *	OVERLAY.  One identifier changed, and it is why this never built.
+ *
+ *	4.3BSD's struct sppcb had
+ *
+ *		u_short s_snt;		-- "highest packet # we have sent"
+ *
+ *	and trsp.c printed it with p3(snt), which the macro pastes into
+ *	sp->s_snt.  Tahoe renamed the field to s_smax -- the comment is the
+ *	same word for word -- and added s_snxt beside it for "which packet to
+ *	send next".  trsp.c was not updated, and the program has therefore
+ *	never compiled on any Tahoe-derived system: it stops with
+ *
+ *		"s_snt" undefined
+ *		member of structure or union required
+ *
+ *	Verified against both trees (4.3BSD and 4.3BSD-Tahoe's spp_var.h);
+ *	the field that carries that comment is s_smax.
+ *
+ *	THE SAME RENAME GOT THE FLAGS.  4.3BSD had
+ *
+ *		#define SF_AK	0x01	-- "Acknowledgement requested"
+ *
+ *	and Tahoe made 0x01 SF_ACKNOW, "Ack peer immediately".  trsp prints
+ *	the flag set with pf(AK), so it stops again on SF_AK.  Bit 0x01 is
+ *	the bit in both versions; only the spelling moved.
+ *
+ *	print out internal state of sp !?!
+ */
 	printf("\n");
 	if (sp == 0)
 		return;
 #define p3(f)  { printf("%s = %x, ", "f", sp->s_/**/f); }
 	if(sflag) {
-		printf("\t"); p3(rack); p3(ralo); p3(snt); p3(flags);
+		printf("\t"); p3(rack); p3(ralo); p3(smax); p3(flags);
 #undef pf
 #define pf(f) { if (flags&SF_/**/f) { printf("%s%s", cp, "f"); cp = ","; } }
 		flags = sp->s_flags;
 		if (flags || sp->s_oobflags) {
 			char *cp = "<";
-			pf(AK); pf(DELACK); pf(HI); pf(HO);
+			pf(ACKNOW); pf(DELACK); pf(HI); pf(HO);
 			flags = sp->s_oobflags;
 			pf(SOOB); pf(IOOB);
 			printf(">");

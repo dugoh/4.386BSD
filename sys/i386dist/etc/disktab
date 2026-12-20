@@ -1,0 +1,339 @@
+#
+# /etc/disktab -- geometry for the disk types this machine will be asked for.
+#
+#	This is the 386's file.  4.3BSD ships one of these per machine type
+#	(sys/vaxdist/disktab) and that one describes DEC drives -- RD54, RA81,
+#	RL02 -- which is what a VAX has.  A 386 has IDE, ESDI and SCSI drives
+#	made by Maxtor and Seagate and Quantum, so this is that kind of table.
+#
+#	Every entry here states geometry, not a label: the numbers are the
+#	drive's own published logical geometry, and the partition layout is
+#	ours.  Where the two disagree the drive wins -- a file system whose
+#	geometry does not match its medium is a file system that fails part
+#	way through, months later, with a confusing error.
+#
+#	The arithmetic of every entry is checked by tools/check_disktab.py:
+#	ns*nt*nc must equal su, every partition must fit inside it, and root
+#	and swap must not overlap.  That check exists because 386BSD 0.1's
+#	own disktab -- the one this file took its 386-era numbers from --
+#	fails it three times:
+#
+#	    floppy      root and swap both at offset 0, both 2880 sectors
+#	    maxtor4380  h ends at 667,720 on a disk of 659,880
+#	    ida4        c, the whole disk, ends at 1,659,168 on 1,657,152
+#
+#	Three arithmetic errors that sat in a published distribution's table
+#	for thirty years.  Copying numbers without adding them up is how that
+#	happens, so this tree adds them up.
+#
+# Key:
+#	dt	controller type
+#	ty	type of disk (winchester, removable, simulated)
+#	ns	#sectors/track
+#	nt	#tracks/cylinder
+#	nc	#cylinders/disk
+#	sc	#sectors/cylinder, ns*nt by default
+#	su	#sectors/unit, sc*nc by default
+#	se	sector size, DEV_BSIZE (512) by default
+#	sf	supports bad144-style bad sector forwarding
+#	o[a-h]	partition offsets in sectors
+#	p[a-h]	partition sizes in sectors
+#	b[a-h]	partition block sizes in bytes
+#	f[a-h]	partition fragment sizes in bytes
+#	t[a-h]	partition types (4.2BSD, swap, ...)
+#
+#	The parser joins lines while a line ends in a backslash and stops at
+#	the first line that does not.  An entry whose LAST line ends in one
+#	runs on into the next entry and is never matched.
+#
+# NAMING.  Every name before the first ':' is matched, separated by '|', and
+# dnamatch() compares them with strcmp -- so the match is CASE-SENSITIVE and
+# a name typed in the wrong case is simply not found.  That is why each entry
+# carries the spellings where the model number has an obvious one:
+# `st3600a' and `ST3600A' are the same entry, and `xt2190' also answers to
+# `XT-2190', `xt-2190' and `Maxtor XT-2190'.  The first name is the one the
+# documentation uses.
+#
+# LAYOUT.  Each entry is preceded by a comment giving its partition layout,
+# one line per partition in the form `# a == root'.  The numbers below it
+# set the offsets and sizes up.
+
+########################################################################
+# Hard disks
+########################################################################
+
+#
+# Seagate ST3600A -- the drive that defined the 1992-93 386.
+#
+#	528,482,304 bytes: 1024 cylinders x 16 heads x 63 sectors x 512.
+#	That is not an accident of the hardware -- Seagate chose the logical
+#	geometry so that a BIOS whose CHS limit was 1024/16/63 could address
+#	the whole drive with nothing wasted, which is why this is the drive
+#	people remember.  It is also why `nc#1024:nt#16:ns#63' is a shape that
+#	appears again and again in tables from the period.
+#
+#	IDE (the `A' suffix is AT attachment), so there is no bad144 area to
+#	reserve: the drive remaps bad sectors itself.  `dt=ESDI' because
+#	4.3BSD has no name for IDE -- DTYPE_* in disklabel.h stops at SCSI,
+#	ESDI, ST506 and floppy -- and 386BSD 0.1 spelled IDE drives the same
+#	way.  The field is descriptive; no driver here switches on it.
+#
+# a == root
+# b == swap
+# c == whole disk
+# h == /usr (the rest of the disk)
+#
+st3600a|ST3600A|Seagate ST3600A 528MB IDE:\
+	:ty=winchester:dt=ESDI:se#512:\
+	:ns#63:nt#16:nc#1024:\
+	:pa#20160:oa#0:ta=4.2BSD:ba#8192:fa#1024:\
+	:pb#40320:ob#20160:tb=swap:\
+	:pc#1032192:oc#0:ba#8192:fa#1024:\
+	:ph#971712:oh#60480:th=4.2BSD:bh#8192:fh#1024:
+
+#
+# Maxtor XT-2190 -- 159MB ESDI, the other drive of the same generation.
+#
+#	1224 x 15 x 17 = 312,120 sectors = 159,805,440 bytes.  ESDI, and an
+#	MFM-era mechanism underneath: this one DOES take bad-sector
+#	forwarding, so the last five cylinders are left out of the last
+#	partition for bad144's table.  Five cylinders is 1,275 sectors here,
+#	which is why ph ends at 310,845 rather than at the end of the disk.
+#
+#	The `190' in the model number is the unformatted capacity in
+#	megabytes; 159MB is what is left after low-level formatting, and the
+#	arithmetic above is what that comes to.  If a drive's label disagrees,
+#	the label wins -- this is the published geometry, not a measurement of
+#	a particular unit.
+#
+#	THE DEC RD54 IS THIS DRIVE.  Under an OEM agreement Maxtor built the
+#	XT-2190 to DEC's requirements and DEC sold it under its own name,
+#	RD54 (Rigid Disk 54), for the MicroVAX II, VAXstation 2000 and
+#	PDP-11.  So `rd54', `RD54' and `DEC RD54' are aliases of this entry,
+#	not a second drive.  The release's sys/vaxdist/disktab entry counts
+#	1225 cylinders (su 312,375) where this one, from 386BSD's table,
+#	counts 1224 -- one cylinder apart on the same 15x17 layout.
+#
+# a == root
+# b == swap
+# c == whole disk
+# h == /usr (the rest of the disk, stopping before the last five cylinders)
+# last five cylinders == bad144 table and replacement sectors
+#
+xt2190|XT-2190|xt-2190|Maxtor XT-2190|Maxtor XT-2190 159MB ESDI|rd54|RD54|DEC RD54:\
+	:ty=winchester:dt=ESDI:se#512:sf:\
+	:ns#17:nt#15:nc#1224:\
+	:pa#5100:oa#0:ta=4.2BSD:ba#8192:fa#1024:\
+	:pb#10200:ob#5100:tb=swap:\
+	:pc#312120:oc#0:ba#8192:fa#1024:\
+	:ph#295545:oh#15300:th=4.2BSD:bh#8192:fh#1024:
+
+#
+# The XT-2190 with one large root: the installer's layout on the emulated
+# target.  The release's rd54 layout splits the disk because the VAX mounts
+# /usr from its own partition; this installer puts the whole toolchain and
+# the source tree on /, where 7.7 MB does not fit.  One root of 135 MB and
+# 16 MB of swap is what /usr/src (52 MB) and a build over it need.
+#
+# `sf' is the DEC-144 bad-sector flag: it sets D_BADSECT in the label
+# disklabel(8) writes, which is what bad144(8) and the wd driver look
+# for.  a and b end at 311,200, leaving the tail of the 1224-cylinder
+# geometry -- the last track, where the five table copies sit, and the
+# 126 replacement sectors in front of it -- clear.
+#
+# a == root (135 MB)
+# b == swap (16 MB)
+# c == the disk up to the bad144 area
+#
+xt2190root|XT2190-root|xt2190-root|Maxtor XT-2190 with one large root and a swap partition|rd54root|RD54-root|RD54 with one large root and a swap partition:\
+	:ty=winchester:dt=ESDI:se#512:sf:\
+	:ns#17:nt#15:nc#1224:\
+	:pa#277760:oa#0:ta=4.2BSD:ba#8192:fa#1024:\
+	:pb#33440:ob#277760:bb#8192:fb#1024:tb=swap:\
+	:pc#311200:oc#0:bc#8192:fc#1024:
+
+#
+# The scratch disk for the release maker: a third ATA disk on the secondary
+# channel (wd2, attached as -hdc), 504 MB.  maketape's output needs room for
+# the uncompressed rootdump and the .Z beside it at the same time, and
+# buildmini needs a partition for the miniroot (the VAX's ra0d): the
+# installed root and the medium together have neither.  This is not a real
+# drive's geometry -- the wd driver uses LBA, and the label only has to
+# describe the sectors the image has.
+#
+# a == the release output file system
+# b == the miniroot file system (newfs -s 6144)
+# c == whole disk
+#
+scratch|relscratch|release scratch disk (secondary channel):\
+	:ty=winchester:dt=ESDI:se#512:\
+	:ns#63:nt#16:nc#1024:\
+	:pa#1022992:oa#0:ta=4.2BSD:ba#8192:fa#1024:\
+	:pb#8192:ob#1022992:tb=4.2BSD:bb#8192:fb#1024:\
+	:pc#1032192:oc#0:ba#8192:fa#1024:
+
+#
+# Quantum ProDrive 120MB IDE, and Connor Peripherals 100MB IDE.
+#
+#	Both are 386BSD 0.1's own entries, copied with their numbers unchanged
+#	and their arithmetic checked.  They are here because a distribution
+#	that ships one disk type ships a distribution nobody can install on
+#	the machine they own.
+#
+# a == root
+# b == swap
+# c == whole disk
+# h == /usr (the rest of the disk)
+#
+qp120at|Quantum 120MB IDE:\
+	:ty=winchester:dt=ESDI:se#512:sf:\
+	:ns#32:nt#9:nc#813:\
+	:pa#13824:oa#0:ta=4.2BSD:ba#4096:fa#512:\
+	:pb#13824:ob#13824:tb=swap:\
+	:pc#234144:oc#0:\
+	:ph#206496:oh#27648:th=4.2BSD:bh#4096:fh#512:
+
+#
+# a == root
+# b == swap
+# c == whole disk
+# h == /usr (the rest of the disk)
+#
+cp3100|Connor 100MB IDE:\
+	:ty=winchester:dt=ESDI:se#512:sf:\
+	:ns#33:nt#8:nc#766:\
+	:pa#12144:oa#0:ta=4.2BSD:ba#4096:fa#512:\
+	:pb#12144:ob#12144:tb=swap:\
+	:pc#202224:oc#0:\
+	:ph#177936:oh#24288:th=4.2BSD:bh#4096:fh#512:
+
+#
+# Maxtor XT4380E ESDI, 386BSD 0.1's entry with one corrected number.
+#
+#	Their ph was 398,520 at offset 269,200, which ends at 667,720 on a
+#	disk of 659,880 sectors -- seven thousand sectors past the end.  The
+#	value below is 390,680, which ends exactly at the end of the disk.
+#	Nothing here is invented: the geometry and every other partition are
+#	theirs, and subtracting the overflow is the only change.
+#
+# a == root
+# b == swap
+# c == whole disk
+# d == second file system
+# h == /usr (the rest of the disk)
+#
+maxtor4380|Maxtor XT4380E ESDI:\
+	:ty=winchester:dt=ESDI:se#512:sf:\
+	:ns#36:nt#15:nc#1222:\
+	:pa#21600:oa#0:ta=4.2BSD:ba#4096:fa#512:\
+	:pb#21600:ob#21600:tb=swap:\
+	:pc#659880:oc#0:\
+	:pd#216000:od#53200:td=4.2BSD:bd#4096:fd#512:\
+	:ph#390680:oh#269200:th=4.2BSD:bh#4096:fh#512:
+
+#
+# Miniscribe 9380 ESDI -- 386BSD 0.1's entry, arithmetic unchanged.
+#
+# a == root
+# b == swap
+# c == whole disk
+# d == second file system
+# h == /usr (the rest of the disk, stopping before the last three cylinders)
+#
+miniscribe9380|Miniscribe 9380 ESDI:\
+	:ty=winchester:dt=ESDI:se#512:sf:\
+	:ns#35:nt#15:nc#1223:\
+	:pa#21000:oa#0:ta=4.2BSD:ba#8192:fa#1024:\
+	:pb#42000:ob#21000:tb=swap:\
+	:pc#642075:oc#0:\
+	:pd#21000:od#63000:td=4.2BSD:bd#8192:fd#1024:\
+	:ph#556500:oh#84000:th=4.2BSD:bh#8192:fh#1024:
+
+########################################################################
+# Floppy disks
+#
+#	These are the four the 386 actually had, and they are the reason a
+#	disktab is needed at all: a floppy has no label of its own, so newfs
+#	must be told the geometry or it cannot lay out a file system on one.
+#
+#	Each geometry is the drive's, and each is arithmetically the capacity
+#	printed on the box -- 80 tracks x 2 heads x 18 sectors x 512 is
+#	1,474,560 bytes, which is what "1.44MB" means.
+#
+########################################################################
+
+# a == root
+# c == whole disk
+fd1440|fd|3in|3.5in|3.5in HD 1.44MB floppy:\
+	:ty=removable:dt=floppy:se#512:\
+	:ns#18:nt#2:nc#80:\
+	:pa#2880:oa#0:ta=4.2BSD:ba#4096:fa#512:\
+	:pc#2880:oc#0:
+
+# a == root
+# c == whole disk
+fd720|3.5in DD 720KB floppy:\
+	:ty=removable:dt=floppy:se#512:\
+	:ns#9:nt#2:nc#80:\
+	:pa#1440:oa#0:ta=4.2BSD:ba#4096:fa#512:\
+	:pc#1440:oc#0:
+
+# a == root
+# c == whole disk
+fd1200|5in|5.25in|5.25in HD 1.2MB floppy:\
+	:ty=removable:dt=floppy:se#512:\
+	:ns#15:nt#2:nc#80:\
+	:pa#2400:oa#0:ta=4.2BSD:ba#4096:fa#512:\
+	:pc#2400:oc#0:
+
+# a == root
+# c == whole disk
+fd360|5.25in DD 360KB floppy:\
+	:ty=removable:dt=floppy:se#512:\
+	:ns#9:nt#2:nc#40:\
+	:pa#720:oa#0:ta=4.2BSD:ba#4096:fa#512:\
+	:pc#720:oc#0:
+
+########################################################################
+# The emulated target
+#
+#	The gate installs onto a QEMU image of 312,375 sectors of 512 --
+#	1225 cylinders of 15 tracks of 17 sectors, the geometry of DEC's
+#	RD54, which IS the Maxtor XT-2190 under DEC's name (Maxtor built
+#	it to DEC's OEM requirements).  /install.sh labels the image
+#	`xt2190root' (above): the XT-2190 with one large root.  The
+#	XT-2190 entry counts 1224 x 15 x 17 = 312,120 sectors; the image
+#	is 255 sectors larger, and the label simply does not use them.
+#
+#	THE DEC NAMES ARE ALIASES.  rd54root, RD54-root and their long
+#	forms name the xt2190root entry; rd54, RD54 and DEC RD54 name the
+#	xt2190 entry -- the same drive, not a second entry.  A disktab
+#	entry carries any number of names before the colon (dnamatch()
+#	matches each with strcmp).  The release's eight-partition layout
+#	(a 7.7 MB root, d/e/f slices, g the whole user area) is gone;
+#	`rd54' resolves to the XT-2190 split layout above (a small root,
+#	b swap, h /usr).
+#
+#	The one-big-root layout exists because the split does not fit
+#	this installer: it puts the whole toolchain on /, and 7.7 MB
+#	against a little over 7 MB of binaries, headers and libraries
+#	leaves the file system full in the middle of an install.  A full
+#	file system does not fail cleanly: the kernel's ialloc then finds
+#	an inode allocated and its bit clear, and says so:
+#
+#		ialloc: inode is in use but marked free; run fsck
+#		mkdir: /tmp/it: I/O error
+#
+#	Choosing one big root is an operator's decision, which is what
+#	disktab is for.  a = 135 MB, b = 16 MB of swap, c = the disk up to
+#	the bad144 area.  The root holds the whole release source tree as
+#	well as the system: /usr/src is 52 MB (src.tar.Z 42 MB +
+#	srcsys.tar.Z 10 MB of files) and the build over it adds its
+#	objects, which the earlier 92 MB root did not hold.
+#
+#	`sf' is the DEC-144 bad-sector flag: it sets D_BADSECT in the
+#	label disklabel(8) writes, which is what bad144(8) and the wd
+#	driver look for.  There is room for it: a and b end at 311,200,
+#	the last track (where the five table copies live) starts at
+#	312,358, and the 126 replacement sectors run back from 312,357
+#	-- all of that lies in the tail of the 1224-cylinder geometry.

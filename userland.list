@@ -1,0 +1,1400 @@
+#
+# The standard userland: one row per program.
+#
+#	<name>	<sources, relative to /usr/src; a glob is allowed>		<libraries>	<directory>
+#
+# FOUR FIELDS, AND THE FOURTH IS WHERE THE PROGRAM LIVES.
+#
+#	A 4.3BSD system has a layout.  /bin holds what boot and /etc/rc
+#	need; /usr/bin holds the rest of the ordinary commands; /etc holds
+#	the daemons and the privileged tools; /usr/ucb holds the Berkeley
+#	additions.  The layout is not decoration -- the release's own
+#	Makefiles invoke some of these by absolute path (/usr/ucb/xstr from
+#	csh's rule) and 4.3BSD's MAKEDEV runs /etc/mknod -- so a program in
+#	the wrong directory is a program those rules cannot find.
+#
+#	The destination is not a preference to be re-argued per program:
+#	tools/check_layout.py re-derives it from the release's own install
+#	rules on every gate run and fails when this column disagrees.  A row
+#	that says /usr/bin must match what 4.3BSD-Quasijarus/usr.bin/Makefile
+#	says, or the gate says so.
+#
+#	Field 3 is the archives to link with (libm, libterm, libz, libacu),
+#	`-' when there are none.  It is a field of its own rather than a list
+#	that grew, because the destination had to come after it: field 3 was
+#	already a set of names, and appending to that set would have made
+#	"usr/bin" look like a library called libusr/bin.a.
+#
+# One row is one fact -- this program exists, it is built from these files,
+# and it goes on the medium -- so there is no second list to drift from this
+# one.  Each of bootcheck.sh, run.sh and the build loop used to keep its own
+# copy, and they drifted twice: cat and pwd reached bootcheck.sh only, so
+# ./run.sh booted an image with no /bin/pwd and the shell said "pwd: not
+# found" while the gate reported the same program working; and ls was built
+# and asserted but never copied into vax386/build, so a boot stage ran a
+# binary five hours older than the one under test.
+#
+# runner.sh builds these on the VAX, reading this file from
+# /usr/src/userland.list.  bootcheck.sh and run.sh read it for the names, and
+# build/<name> must exist for a program to reach the medium.  The entry point
+# is always "start", which is what crt0 provides.
+#
+# sh is built by its own stage in runner.sh, which also ships the symbol table
+# the host checks read; the builder skips it by name and says so.
+#
+# The paths are the guest's own, from its 4.3BSD /usr/src.  Nothing here is
+# an upload: 4.3BSD-Quasijarus lays its tree out with some programs as single
+# files (bin/cat.c) and others as directories (bin/sh/, etc/newfs/), and the
+# guest already has all of it installed.  Copying the same bytes onto the
+# tape would only create a second copy to drift from the first.
+#
+# What the port ships is what the port writes or changes.  Right now that is
+# bin/more/regex.c (re_comp/re_exec, which neither this libc nor Quasijarus's
+# more supplies) and the machine-dependent trees.
+#
+#
+# test, and "[" as the same program under its other name.  4.3BSD's sh has a
+# SYSTST entry in its keyword table but the dispatch for it is commented out,
+# so "[" is not a builtin: it is a program in /bin, and /etc/rc's first line
+# of logic is "if [ $1x = autobootx ]".  Without these, rc's test fails, the
+# autoboot branch never runs, and the exit codes fsck -p can return are never
+# acted on.
+#
+test	bin/test.c	-	bin
+rmdir	bin/rmdir.c	-	bin
+tty	usr.bin/tty.c	-	usr/bin
+[	-> test	-	bin
+#
+# true and false.  4.3BSD does not compile these: bin/Makefile says
+#
+#	SCRIPT=	false true
+#	(install -c -o bin -g bin -m 755 $$i.sh ${DESTDIR}/bin/$$i)
+#
+# so the files are bin/true.sh and bin/false.sh, seven bytes each, and what
+# lands in /bin is bin/true.  They carry NO "#!" line -- "exit 0" and
+# "exit 1" and nothing else.  That is the release's shape and it works here
+# because exec returns ENOEXEC for a file that is neither an a.out nor a
+# "#!" script, and sh's own ENOEXEC path (bin/sh/service.c) then reads it as
+# a script.  The kernel has a "#!" path too and either would do; the point
+# is that this is the file the release ships.
+#
+# They were missing, and the cost was not cosmetic: "[ ]" worked, so the
+# shell could compare two things, but `if true; then ...' said
+#
+#	true: not found
+#
+# on the target, which is how a control structure looks broken when the
+# fault is one absent seven-byte file.
+#
+true	bin/true.sh	-	bin
+false	bin/false.sh	-	bin
+#
+# sleep.  4.3BSD's usr.bin/sleep.c, and it is three layers deep: sleep(3)
+# in libc, which is ITIMER_REAL via setitimer(2), which is a `timeout'
+# armed in u_timer[] and decremented by hardclock().  none of that had ever
+# been exercised from a user program on this machine before, and the
+# load-average check below needs a real emulated-second wait that does not
+# depend on the host -- which is exactly what this is.
+#
+sleep	usr.bin/sleep.c	-	usr/bin
+#
+# date, which rc prints to the console at every boot: 4.3BSD's rc uses it as
+# the one timestamp in the boot transcript, before and after fsck.
+#
+date	bin/date.c	-	bin
+sh	bin/sh/*.c	-	bin
+echo	bin/echo.c	-	bin
+cat	bin/cat.c	-	bin
+pwd	bin/pwd.c	-	bin
+ls	bin/ls.c	-	bin
+cp	bin/cp.c	-	bin
+mkdir	bin/mkdir.c	-	bin
+rm	bin/rm.c	-	bin
+mv	bin/mv.c	-	bin
+chmod	bin/chmod.c	-	bin
+#
+# ln, with -s for symbolic links.  It is upstream's, unmodified, and it
+# needs only link(2) and symlink(2), both of which this kernel has.  Its
+# absence was noticed from the other end: every link on the medium is made
+# by the builder, so nothing on the machine could make one -- "ln -s" is
+# the first thing anyone types when setting up a system.
+#
+ln	bin/ln.c	-	bin
+#
+# ed.  Upstream's, and self-contained apart from one thing: its -x mode
+# pipes through /usr/lib/makekey, which is not here.  That is the
+# ENCRYPTION path only -- ordinary editing never touches it, and asking
+# for -x gets a plain "crypt: cannot generate key" rather than silence.
+# Its pattern matcher is ed's own (CBRA/CCHR/CCL/...), not libc's regex,
+# so it needs nothing from usr/contrib.
+#
+ed	bin/ed.c	-	bin
+#
+# df.  It reads the superblock straight off the RAW device and does the
+# arithmetic itself -- no statfs, which this kernel does not have and
+# does not need for this.  Two consequences:
+#
+#	it is installed SETGID operator (see SETGID in tools/mkmedia.py and
+#	the operator group in etc.dist/etc/group), because a non-root user
+#	may not open /dev/rwd0a;
+#
+#	/etc/group must stay free of comment lines.  4.3BSD's getgrent()
+#	(libc/portable/getgrent.c) reads it a line at a time and has no
+#	notion of a comment: a line starting with '#' becomes an entry whose
+#	name is the whole line and whose gid is atoi("") == 0.  The first
+#	version of this group entry carried three paragraphs of explanation
+#	above it and thereby invented several groups with gid 0.  Nothing
+#	broke, because wheel is defined first and getgrgid() returns the
+#	first match -- which is exactly the kind of luck that should not be
+#	relied on.  Explain the group here, not there;
+#
+#	with no arguments it works from /etc/fstab, which the installer
+#	writes, rather than from /etc/mtab -- mount(8) reads mtab but never
+#	writes it here, so "df" with no arguments is the form that works and
+#	"df /dev/wd0a" is the one that needs the mtab entry.
+#
+df	bin/df.c	-	bin
+#
+# install, because df needs it and because the installation itself does.
+#
+#	4.3BSD installs its setgid and setuid programs with
+#	"install -g operator -m 2755 df ...".  There is no chgrp or chown on
+#	this system, so plain cp cannot put df in the operator group -- cp
+#	creates the file with the caller's group, and chmod cannot change a
+#	group.  install(1) is the program that can, because it calls fchown
+#	itself, and it is upstream's own (usr.bin/install.c) rather than
+#	something written for the occasion.
+#
+#	Its -s strips the a.out header inline, which is also how upstream
+#	installs everything it strips.
+#
+install	usr.bin/install.c	-	usr/bin
+#
+# make.  Seven sources, one of them generated: gram.c comes from gram.y by
+# yacc, and the builder runs yacc for it (see the pre-step in runner.sh).
+# Listed here like any other program so it is built, linked and INSTALLED by
+# the one recipe -- a bootstrap tool that reaches the disk by a second route
+# would be a second route to drift from.
+#
+make	bin/make/ident.c,bin/make/main.c,bin/make/doname.c,bin/make/misc.c,bin/make/files.c,bin/make/dosys.c,bin/make/gram.c	-	bin
+#
+# ar and ranlib.  The two tools that make a library, and the reason they are
+# here next: runner.sh already runs BOTH to build libc.a on the VAX build
+# guest (`ar rc $LIBA ...`, then `ranlib $LIBA`).  Until now they were VAX
+# binaries, so the i386 machine could not build a library at all -- which is
+# the gap between "cc compiles a file" and self-hosting.
+#
+# ld.i386 already reads archives and their __.SYMDEF index (ld.c:169-176), so
+# the consumer end was done; only the producers were missing.
+#
+ar	bin/ar.c	-	bin
+ranlib	usr.bin/ranlib.c	-	usr/bin
+#
+# sed, sort and grep: the text tools a Makefile shells out to.  All three are
+# single-purpose C with no generated source, so this is the plainest possible
+# row.  grep is egrep.c -- upstream's modern grep IS egrep, and 4.3BSD's
+# install makes grep and fgrep LINKS to it (ucb/grep/Makefile); postcommit.sh
+# makes the same links, the way it already does for compress/zcat.
+#
+sed	bin/sed/sed0.c,bin/sed/sed1.c	-	bin
+sort	usr.bin/sort.c	-	usr/bin
+egrep	ucb/grep/egrep.c	-	usr/ucb
+#
+# lorder, tsort and join: the three tools lib/libc/Makefile runs to build
+# libc.a, and the last tools between this tree and `make libc.a' by the
+# release's own rules.
+#
+#	lib/libc/Makefile:63 is
+#
+#	    ar cr libc.a `lorder \`cat t1\` | tsort` ${MACHINE}/csu/${DFLMON}
+#
+#	so the archive's member ORDER is decided by lorder and tsort, and
+#	neither was on the machine.  A one-pass archive linker resolves each
+#	member as it reaches it, so a member that references a symbol
+#	defined in a LATER member does not get resolved; the order is not
+#	cosmetic, it is what makes the archive link.
+#
+#	join is not optional: lorder.sh is a shell script whose last line is
+#	`join $$symref $$symdef', and join was in neither this file nor
+#	etc/get.  Adding lorder without it would produce a tool that fails
+#	on its final step with "join: not found" -- and the ar would then be
+#	handed an empty argument list, which is a link error a long way from
+#	its cause.
+#
+#	lorder is a SCRIPT with no #! line, which is the release's shape for
+#	it (upstream's install does `install ... $$i.sh`).  exec returns
+#	ENOEXEC and /bin/sh reads the file, exactly as true and false work.
+#	tsort and join are ordinary single-file K&R C.
+#
+lorder	usr.bin/lorder.sh	-	usr/bin
+tsort	usr.bin/tsort.c	-	usr/bin
+join	usr.bin/join.c	-	usr/bin
+#
+# mkdep, for `make depend'.  Not needed to BUILD libc.a (the archive is
+# ordered by lorder|tsort above), but the first step of the sequence
+# setup.txt gives --
+#
+#	make clean ; make depend ; make build
+#
+# -- and the release's depend rules call it: pcc's `depend' is
+# `mkdep ${CFLAGS} ${INCS} ${SRCS}', and bin's ldepend is
+# `mkdep -p ${CFLAGS} ${SRCS}'.  Measured on the installed machine:
+#
+#	cd pcc.i386; make ... depend
+#	Make: Cannot load mkdep.  Stop.
+#	*** Exit 1
+#
+# -- four Exit 1s from `make depend', which is what made a whole
+# `make clean; make depend; make build' fail until it was shipped.  It
+# is a shell script, like lorder: 106 lines, install(1)'d not compiled,
+# and it runs `cc -M', which this port's cpp supports (`-M' sets mflag
+# and prints `file.o: file.c ...').
+#
+mkdep	usr.bin/mkdep.sh	-	usr/bin
+#
+# grep and fgrep are egrep, exactly as 4.3BSD's install makes them
+# (ucb/grep/Makefile: `ln egrep grep').  They are LINK ROWS, not a reason
+# for the gate to run ln by hand: the medium is planted from this list, so
+# a name the list does not carry is a name the installed machine lacks --
+# which is how "grep: not found" first showed up, with the binary sitting
+# in build/ the whole time.
+#
+# One caveat that belongs with them: a pattern the DFA punts -- one with a
+# back-reference -- execs GREPSTD, which on a stock system is the real
+# /bin/grep.  Here that name is this same program, so a punted pattern
+# fails rather than matching.  Rare, and better than not having grep.
+#
+#
+# grep AND fgrep ARE REAL PROGRAMS HERE, NOT LINKS TO egrep.
+#
+#	The release installs egrep at /usr/ucb/egrep and makes grep and
+#	fgrep LINKS to it, and egrep.c is a shim: when it cannot handle a
+#	pattern it execs the classic implementation, whose path is a
+#	compile-time constant:
+#
+#		#ifndef GREPSTD
+#		#define GREPSTD		"/bin/grep"
+#
+#	So `grep -n .' on this port, where grep IS egrep, immediately does
+#
+#		execvp("/bin/grep", args)
+#
+#	-- and /bin/grep did not exist.  Measured on an installed disk:
+#
+#		grep: can't exec old 'egrep'
+#
+#	with no output at all, so every build step that greps produced an
+#	EMPTY file and failed much later.  efl's grammar is the clearest
+#	case: `grep -n . < tokens | sed ... > tokdefs' wrote a zero-byte
+#	tokdefs, gram.in had no %token lines, and yacc answered "nonterminal
+#	EOS not defined!" -- which reads as a grammar defect and was a broken
+#	grep.
+#
+#	/BIN/GREP, because that is the path egrep's own default names.  And
+#	fgrep from the release's old.fgrep.c at /usr/bin/fgrep, its other
+#	default.  egrep stays egrep, which is what it is good at.
+#
+grep	ucb/grep/old.bin.grep.c	-	bin
+fgrep	ucb/grep/old.fgrep.c	-	usr/bin
+#
+# wc, head and tail: counting and truncating, which every script wants and
+# this medium had none of.  They are here because their ABSENCE was measured,
+# not guessed:
+#
+#	wc    the Zork stage counted staged sources with `ls ... | wc -l'.
+#	      wc is on no list, so the pipeline printed NOTHING, the
+#	      comparison against 33 misfired, and the stage declared the
+#	      sources missing while all 33 sat in /zork.  The same gap made
+#	      `wc -c' an empty string in a byte count.
+#	head  zorkbuild.sh, which runs on THIS machine as well as the VAX,
+#	tail  reports a failed build with `tail -20' and a failed probe with
+#	      `head -4'.  On the VAX those work; on this medium they were
+#	      "not found", so the diagnostic that exists to explain a failure
+#	      would itself have failed silently -- the worst place for a
+#	      missing tool to hide.
+#
+# All three are single-purpose C with no generated source and nothing to
+# link, like the row above them.
+#
+wc	ucb/wc.c	-	usr/ucb
+head	ucb/head.c	-	usr/ucb
+tail	ucb/tail.c	-	usr/ucb
+#
+# gcore, for taking a core image of a running process without killing it.
+#
+#	This one had to be PORTED, not just added: 4.3BSD's reads the VAX
+#	system map and /dev/drum, neither of which exists here.  ucb/gcore.c
+#	carries an i386 half that walks pmap.c's per-slot page table instead
+#	and reads the u area out of usave[] -- the same two symbols bin/ps.c
+#	already uses.  The format is the kernel's own, so adb reads the result.
+#
+#	4.3BSD's manual, kept as a caveat: "Paging activity that occurs while
+#	gcore is running may cause the program to become confused.  For best
+#	results, the desired processes should be stopped."
+#
+gcore	ucb/gcore.c	-	usr/ucb
+#
+# od, for seeing bytes.
+#
+# A port that spends its time on encodings -- the assembler's instruction
+# bytes, the front end's BOZ packing, whether `\x40' really became '@' --
+# argues about bytes constantly, and on this machine there was no way to LOOK
+# at them: every such check was done on the host after shipping the file back
+# on the tape.  od is the smallest tool that closes that, and it is one file.
+#
+# Its two machine-dependent branches are `#if vax' (the VAX illegal
+# floating-point form, od.c:440,458).  The build passes -Uvax, so both are
+# compiled out here, which is what should happen on a machine whose floats are
+# IEEE.
+#
+od	bin/od.c	-	bin
+#
+# THE ORDINARY COMMANDS A 4.3BSD USER EXPECTS, ADDED IN ONE BLOCK.
+#
+#	Each was already in the release and absent here, and each is a
+#	single file with no VAX-specific code: no assembly, no machine
+#	headers, no hardware.  They are grouped so that a reader can see
+#	what was added and when, and so that a failure in one of them is
+#	one block to look at rather than thirty-two places in the file.
+#
+#	WHY THESE.  Not because a count wanted raising: cmp is what make's
+#	built-in rules and awk's Makefile use to compare a generated file
+#	with the one in the tree, `basename' is what pascal's Makefile runs
+#	for every object, `xstr' is what csh's and the pascal `mkstr' step
+#	need, and the rest are commands a person types in the first ten
+#	minutes on an unfamiliar machine (dd, du, diff's neighbour pr, tee,
+#	tr, uniq, file, find's neighbour look, strings).
+#
+#	What is NOT here yet, and why: csh (it needs xstr at BUILD time, so
+#	it comes after this block has proved itself), diff, find, man,
+#	troff and the rlogin family (each is a directory of several files),
+#	and the VAX hardware tools -- arff, flcopy, rxformat, badsect,
+#	icheck, dcheck, dmpcc, pac, onewfs, tcopy, map3270 -- which have no
+#	i386 meaning and should not be listed as a gap.
+#
+cmp	bin/cmp.c	-	bin
+dd	bin/dd.c	-	bin
+du	bin/du.c	-	bin
+hostid	bin/hostid.c	-	bin
+hostname	bin/hostname.c	-	bin
+machine	bin/machine.c	-	bin
+nice	bin/nice.c	-	bin
+pagesize	bin/pagesize.c	-	bin
+pr	bin/pr.c	-	bin
+size	bin/size.c	-	bin
+tee	bin/tee.c	-	bin
+basename	usr.bin/basename.c	-	usr/bin
+col	usr.bin/col.c	-	usr/bin
+comm	usr.bin/comm.c	-	usr/bin
+file	usr.bin/file.c	-	usr/bin
+look	usr.bin/look.c	-	usr/bin
+rev	usr.bin/rev.c	-	usr/bin
+split	usr.bin/split.c	-	usr/bin
+sum	usr.bin/sum.c	-	usr/bin
+tabs	usr.bin/tabs.c	-	usr/bin
+touch	usr.bin/touch.c	-	usr/bin
+tr	usr.bin/tr.c	-	usr/bin
+uniq	usr.bin/uniq.c	-	usr/bin
+xstr	ucb/xstr.c	-	usr/ucb
+yes	ucb/yes.c	-	usr/ucb
+expand	ucb/expand.c	-	usr/ucb
+fold	ucb/fold.c	-	usr/ucb
+colrm	ucb/colrm.c	-	usr/ucb
+strings	ucb/strings.c	-	usr/ucb
+printenv	ucb/printenv.c	-	usr/ucb
+users	ucb/users.c	-	usr/ucb
+whoami	ucb/whoami.c	-	usr/ucb
+
+#
+# adb, the debugger.
+#
+#	It is already built -- by a hand-written block in runner.sh, not by
+#	this list, because it needs xdis compiled as a library with -DXDIS_LIB
+#	and that is beyond what a one-path row can express.  What it never had
+#	was a line in the INSTALL set, so every boot stage that wanted it
+#	carried it on its own medium with EXTRA_BIN="bin/adb:build/adb", and an
+#	installed disk had no debugger at all.
+#
+#	MOREADV10 caught that.  The build is worth nothing to a user who
+#	cannot type `adb core'.
+#
+#	No source path here: it is listed for INSTALLATION, and the build
+#	already knows where its sources are.  A row with `/dev/null' as the
+#	source says that plainly rather than pretending to be a compile.
+#
+adb	@built-by-runner.sh	-	bin
+#
+# yacc and lex: the two a build uses on itself.  cpp's grammar and make's
+# already need a working yacc on the build host; these rows make the target
+# able to do it too.  yacc needs no data file at run time -- its skeleton is
+# compiled into y3.c -- although upstream also installs yaccpar as a
+# reference copy.
+#
+# yacc's Makefile: CFLAGS= -O -DWORD32, and that is not optional.  The
+# tables it writes are declared with the width DWORD32 selects.
+#
+yacc	usr.bin/yacc/y1.c,usr.bin/yacc/y2.c,usr.bin/yacc/y3.c,usr.bin/yacc/y4.c	-	usr/bin
+#
+# lex.  parser.c does not exist in the tree -- the Makefile's clean removes
+# it -- so the guest's own yacc generates it from parser.y first, the same
+# way make's gram.c is generated.  That is also the reason lex comes after
+# yacc in this list and cannot be built before it.
+#
+lex	usr.bin/lex/lmain.c,usr.bin/lex/parser.c,usr.bin/lex/sub1.c,usr.bin/lex/sub2.c,usr.bin/lex/header.c	-	usr/bin
+#
+# expr.  Two reasons it is here rather than left as a note:
+#
+#   - MAKEDEV runs it.  "mknod pty$letter$hex c 11 `expr $base + $n`" is how
+#     every pty minor number is computed, so on a medium without expr the
+#     backquoted command produces nothing and the nodes are made with an
+#     EMPTY minor -- wrong nodes, silently.  check_install_set.py has been
+#     reporting that gap for as long as it has existed.
+#   - it needs yacc, which this list now carries.  expr.c does not exist in
+#     the release tree; the grammar expr.y is the source, and runner.sh
+#     generates expr.c from it the same way it generates make's gram.c.
+#
+expr	bin/expr.c	-	bin
+#
+# fpr and fsplit: the two machine-independent halves of the Fortran
+# toolchain, and AFORTPLAN1.md's Phase 1.
+#
+# They are here now, before any Fortran compiler exists, because they do not
+# need one.  fpr reformats carriage control, fsplit separates a source file
+# into one file per program unit -- both are ordinary C and both are what a
+# person working on Fortran uses on day one.  Building them now means Phase 1
+# is done rather than deferred, and it means the Fortran work starts from a
+# toolchain that already has its utilities in place.
+#
+# Upstream installs both to /usr/ucb; this medium has no /usr/ucb and puts
+# every program in /bin, which is what `more' already does for the same
+# reason.  Following upstream's directory here would mean adding a directory
+# for two programs.
+#
+# The f77 driver is NOT here, and now the reason is a path rather than a
+# programme that does not exist yet.  It installs as /usr/bin/f77 -- that is
+# what the release's own Makefile says and what a Fortran user expects -- and
+# this list is programs in /bin.  It travels with the toolchain instead, in
+# usr/src/toolchain.list, alongside f77pass1, f1, libF77.a and libI77.a,
+# because a driver without its two passes is a file that cannot compile
+# anything.  F0-F6 decided those pass names; they are /usr/lib/f77pass1 and
+# /lib/f1, and drivedefs.h names them.
+#
+fpr	usr.bin/f77/fpr/fpr.c	-	usr/ucb
+fsplit	usr.bin/f77/fsplit/fsplit.c	-	usr/ucb
+#
+# Berkeley Pascal: the interpreter-code translator pi(1), the
+# interpreter px(1), the pretty-printer pxp(1) and pmerge.  All four are
+# built by the pascal stage in runner.sh (they are the release's
+# ucb/pascal tree with the port's i386 changes), not by the one-path loop
+# above.  px_header, pi's and pxp's error/help strings (pi3.1strings,
+# how_pi, how_pxp) and libpc.a travel in toolchain.list, at the fixed
+# paths pi, px and pxp look for.
+#
+pi	@built-by-runner.sh	-	usr/ucb
+px	@built-by-runner.sh	-	usr/ucb
+pxp	@built-by-runner.sh	-	usr/ucb
+pmerge	@built-by-runner.sh	-	usr/ucb
+#
+# awk, the last of the bootstrap nine.  Three of its objects are generated
+# (y.tab.c from awk.g.y, awk.lx.c from awk.lx.l, proctab.c from ./proc) and
+# runner.sh does that before this loop looks for the files -- which is why
+# awk is last: it needs yacc AND lex from before it in this same list.  The
+# third field is libm, which awk links for its arithmetic.
+#
+# token.c is NOT generated.  The Makefile's rule would replace the whole file
+# -- include, struct, table, tokname() -- with the bare table; runner.sh
+# checks instead that the table in the file still agrees with awk.g.y.  The
+# long note there says why.
+#
+awk	bin/awk/awk.lx.c,bin/awk/y.tab.c,bin/awk/b.c,bin/awk/main.c,bin/awk/token.c,bin/awk/tran.c,bin/awk/lib.c,bin/awk/run.c,bin/awk/parse.c,bin/awk/proctab.c,bin/awk/freeze.c	m	bin
+sync	bin/sync.c	-	bin
+stty	bin/stty.c	-	bin
+strip	bin/strip.c	-	bin
+#
+# kill, and the reason it is here first among the process tools: it is the
+# only program on this machine that can send a signal by name, and until it
+# exists there is no way to exercise kill(2), a process group, or a
+# disposition from the console at all -- ^C is the only signal this system
+# could ever deliver, and a single channel is not a test.
+#
+# It is 4.3BSD's own, unmodified.  It needs nothing from the kernel that is
+# not already there: kill(2), signal names, sys_errlist for the error text.
+#
+kill	bin/kill.c	-	bin
+#
+# ps.  The release's bin/ps.c reads the kernel's proc table through
+# /dev/kmem, which this machine has (sys/i386/mem.c, character major 7),
+# and resolves the symbols with nlist on /vmunix, which the medium ships
+# with its symbol table on purpose.  One part of it is VAX virtual memory:
+# getu() reaches the u area through page tables.  This machine keeps the u
+# area in usave[p_ndx] instead.  The port's ps.c sits at usr/src/bin/ps.c
+# -- the release's own position, so the overlay's loose-file rule replaces
+# hers with no directory involved -- and keeps her code in the #else of
+# each #ifdef i386 region rather than forking the file.
+# tools/check_ps_overlay.py enforces that the differences stay confined.
+#
+# It was held off this list for a while by compiler bugs rather than a
+# kernel one: pmem() has a float division chain on the right of "+=", and
+# local2.c's float op= case only made an indirection addressable.  All of
+# them are fixed; HISTORY has "kill works; ps is blocked on three compiler
+# defects, not on the kernel".
+#
+#
+# ps.  The release's bin/ps.c walks the proc table out of /dev/kmem and
+# reads each process's u area, so runner.sh installs the kernel's own
+# structure headers for it; it links libm for the %CPU column and opens
+# /dev/drum, which MAKEDEV and mkmedia both plant.
+#
+# The overlay differs from upstream in four places, all enforced by
+# tools/check_ps_overlay.py:
+#
+#	getu()		reads usave[p_ndx] instead of translating VAX page
+#			tables, and gains the one namelist entry that allows it
+#	init_nlist()	builds the whole array
+#	nlist()		walks the whole array -- a blank name is "skip this
+#			symbol", not "the array ends here".  getkvars()
+#			blanks nl[X_SYSMAP], entry 12 of 30, so fourteen
+#			symbols including _usave were never looked up
+#	getcmd()	argaddr == 0 means "no argument list here", not "the
+#			arguments are in swap" -- there is no swap area for
+#			that fallback to read
+#
+# The second and fourth are upstream's own latent defects: 4.3BSD normally
+# reads a precomputed /etc/psdatabase and calls nlist() only when there is
+# none, and only reaches getcmd()'s swap path on a machine that swaps.
+#
+ps	bin/ps.c	m	bin
+nm	bin/nm.c	-	bin
+#
+# truss is SVR4's system-call tracer, in the shape this kernel can support:
+# no /proc, and a ptrace(2) with no PTRACE_SYSCALL, so it single-steps the
+# program and looks for `int $0x80'.  That makes it slow and exact.  The
+# second source file, systab.c, is GENERATED by tools/trussgen.py from the
+# kernel's own sysent[] and syscall.h, so the names and argument counts
+# cannot drift from the machine being traced.  truss.1 travels beside it.
+#
+truss	usr.etc/truss/truss.c,usr.etc/truss/systab.c	-	usr/bin
+mknod	etc/mknod.c	-	etc
+shutdown	etc/shutdown.c	-	etc
+#
+# halt and reboot are one idea in two programs: both sync and then make the
+# reboot(2) syscall, differing only in the howto bits (RB_HALT versus a reset).
+# shutdown(8) execs them by name from /etc after its countdown, so they are
+# not optional dressing -- without them it falls through to killing init.
+#
+halt	etc/halt.c	-	etc
+reboot	etc/reboot.c	-	etc
+update	etc/update.c	-	etc
+#
+# savecore copies the crash dump off the swap partition into /usr/crash, and
+# /etc/rc runs it BEFORE swapon -a, because turning the swap on is what
+# overwrites the dump.  It is upstream's savecore with one addition: it looks
+# for the panic record this kernel now leaves (see panicblock in
+# sys/subr_prf.c) and prints the panic message and the faulting pc, so the
+# operator sees at boot the thing they would otherwise have had to be at the
+# console during the crash to see.
+#
+savecore	etc/savecore.c	-	etc
+#
+# more needs re_comp/re_exec, which this libc does not have (it has Henry
+# Spencer's regcomp, a different interface).  Quasijarus's more does not ship
+# them either -- they came from V7 in usr/contrib/ucb/more/regex.c -- so that
+# one file travels with the port, and only that one.  more.c itself is the
+# guest's own.
+#
+more	ucb/more/more.c,bin/more/regex.c	term	usr/ucb
+compress	ucb/compress/compress.c	z	usr/ucb
+#
+# gzcompat IS here: the release's ucb/compress/Makefile builds it
+# (`all: compress gzcompat') and installs it at /usr/ucb/gzcompat, so a
+# VAX built from 4.3BSD-Quasijarus has it and a medium that claims to be
+# the release's commands should too.  An earlier note here said it was
+# host-side and left off deliberately; that was this port's judgement,
+# not the release's behaviour.  It has a man page (man1/gzcompat.1), and
+# is what a host without strong-compress needs to read the release tapes.
+# The fault once seen in _flsbuf's malloc when it ran is recorded in
+# HISTORY ("gzcompat is not part of this system, and its fault is
+# host-side"); it is a libc bug report, not a reason to drop a release
+# program.
+#
+gzcompat	ucb/compress/gzcompat.c	-	usr/ucb
+#
+# uncompress and zcat are the same program as compress: it looks at argv[0]
+# and behaves accordingly (the strcmp calls near the top of compress.c).
+# Upstream's install rule in ucb/compress/Makefile says exactly this --
+#
+#	ln ${DESTDIR}/usr/ucb/compress ${DESTDIR}/usr/ucb/uncompress
+#	ln ${DESTDIR}/usr/ucb/compress ${DESTDIR}/usr/ucb/zcat
+#
+# -- so they are links, not a second and third compilation.  A row whose
+# source field begins with "->" names a link to another row's product.
+uncompress	-> compress	-	usr/ucb
+zcat	-> compress	-	usr/ucb
+
+#
+# The omen rz/sz file transfer programs, from alt.sources, March 1988.
+#
+# The sources are Chuck Forsberg's, unmodified, at /usr/new/src/rzsz/; the
+# files named here are port wrappers that supply the -D flags his Makefile's
+# "bsd" target passes, because this build loop has no per-program flag
+# mechanism.  Each wrapper is a four-line file that says so.
+#
+# THE WRAPPERS LIVE UNDER usr.etc/, following the release's own convention:
+# a top-level `usr.etc' directory for programs that are not part of the
+# release's bin/usr.bin/ucb trees.  rz and sz are an import, so they get
+# usr.etc/rz/ rather than a made-up bin/rz/ that would read as a release
+# directory to anyone comparing this tree against 4.3BSD.  See
+# usr/src/usr.etc/README.
+#
+# rb, rx, sb and sx are the release's own names for the same programs: rz
+# speaking XMODEM/YMODEM (rb) and its own variant (rx), sz likewise.  Upstream
+# makes them with ln, which is what these rows are.
+#
+rz	usr.etc/rz/rz.c	-	usr/bin
+sz	usr.etc/rz/sz.c	-	usr/bin
+rb	-> rz	-	usr/bin
+rx	-> rz	-	usr/bin
+sb	-> sz	-	usr/bin
+sx	-> sz	-	usr/bin
+mount	etc/mount.c	-	etc
+umount	etc/umount.c	-	etc
+swapon	etc/swapon.c	-	etc
+newfs	etc/newfs/newfs.c,etc/newfs/mkfs.c	-	etc
+disklabel	etc/disklabel.c	-	etc
+#
+# diskpart turns a geometry into 4.3BSD's standard prototype partitions,
+# and on the i386 its `pc-bios' disk type asks the drive for that geometry
+# (DIOCGGEOM) instead of requiring a disktab entry.  It is the arithmetic
+# disklabel(8)'s pc-bios type uses, exposed where an operator can see the
+# table or a disktab line for the drive actually in the machine.
+#
+diskpart	etc/diskpart.c	-	etc
+#
+# fdformat, the i386 counterpart of the VAX's rxformat(8): formats the
+# 1.44MB floppy through the fd driver's FDFORMAT ioctl.  The source and
+# its manual page are in usr.etc because the release has no such program
+# for the i386; see usr/src/usr.etc/README.
+#
+fdformat	usr.etc/fdformat/fdformat.c	-	etc
+cpio	bin/cpio/cpio.c	-	bin
+#
+# tar, and it is the program this medium has been missing longest.  The
+# release IS tar archives: src.tar.Z, srcsys.tar.Z and usr.tar.Z are three
+# of them, and nothing here could read one.  Without it an installed system
+# cannot extract the source it is supposed to rebuild from, which makes the
+# whole distribute-and-rebuild loop impossible regardless of what else is
+# in place.
+#
+# One source file, ordinary includes, and no machine dependence in the
+# format: a v7 tar header is ASCII fields and a checksum, so there is
+# nothing to byte-swap and nothing to guard.  The one field worth knowing
+# is st_blksize, which this machine's struct stat has.
+#
+tar	bin/tar.c	-	bin
+ifconfig	etc/ifconfig.c	-	etc
+route	etc/route.c	-	etc
+slattach	etc/slattach.c	-	etc
+#
+# trsp, the NS transport-level tracer, and its sibling trpt above it in the
+# release's etc directory.
+#
+#	THIS ONE HAS NEVER BEEN BUILT BY ANY 4.3BSD.  It is in etc/trsp.c, its
+#	manual page trsp.8 is installed by man/man8/Makefile, and the release's
+#	etc/Makefile -- Tahoe's 5.26 and Quasijarus's alike -- lists trpt and
+#	not trsp, in SRCS, in STD and in PERM.  So the program shipped as a
+#	documented tool with no build rule, and had anyone tried, it would not
+#	have compiled: trsp.c includes <netns/spp_var.h>, which sizes
+#	s_timer[] with SPPT_NTIMERS from <netns/spp_timer.h>, and neither
+#	trsp.c nor spp_var.h included that file.  Only the kernel sources knew
+#	the order.  spp_var.h now includes it and spp_timer.h guards its
+#	defines, so the header is self-sufficient and this builds.
+#
+#	It reads /dev/kmem through nlist, like pstat, and installs like trpt.
+#
+trsp	etc/trsp.c	-	etc
+bad144	etc/etc.vax/bad144.c	-	etc
+getty	etc/getty/main.c,etc/getty/init.c,etc/getty/subr.c,etc/getty/gettytab.c,etc/getty/get_date.c	-	etc
+login	bin/login.c	-	bin
+passwd	bin/passwd/passwd.c	-	bin
+su	bin/su.c	-	bin
+who	bin/who.c	-	bin
+#
+# w.  The release's ucb/w.c reads a process's u area through the VAX user
+# page table, out of physical memory, and falls back to the swap device for
+# a process that is not resident.  This machine has none of those: every
+# process's u area is the kernel array usave[p_ndx], which swtchto() copies
+# in and out.  So this is ps's treatment again: the port's w.c is at
+# usr/src/ucb/w.c -- the release's own position -- with the difference
+# confined to #ifdef i386 regions, and tools/check_w_overlay.py fails the
+# gate if it drifts beyond them.
+#
+# What w loses is the argument list, for ps's reason: argv is on the user
+# stack in a page pmap chose, and the kernel records neither.  The "what"
+# column names the program, which is what the release prints whenever it
+# cannot read argv.
+#
+# What w gains is the load average.  i386/machdep.c's loadavtest() says it
+# outright -- "there is no reader of the load average on this machine yet
+# (no vmstat, no uptime)" -- so avenrun was computed and displayed by
+# nothing.  w is that reader, and it is also the only program that prints
+# the idle time of a terminal, which needs no kernel access at all: it
+# stats /dev/ttyXX and subtracts st_atime from now.
+#
+# uptime is a LINK because the release makes it one program: main() looks at
+# argv[0]'s first character, and for 'u' prints the header and exits without
+# touching the proc table.  Two copies of the same binary would be the same
+# binary twice.
+#
+w	ucb/w.c	-	usr/ucb
+uptime	-> w	-	usr/ucb
+#
+# ftp.  It was left off this list while the kernel had no socket layer --
+# "they belong back on the list when socket() is real", and it now is:
+# AF_INET, TCP and UDP are in the kernel and lo0 is attached, so ftp has
+# something to talk to.  Nine files, and the resolver underneath comes from
+# the libc that is already built.
+#
+# tip.  It needed two things that now exist: a serial line that is a tty
+# (com.c grew its tty glue) and the SLIP line discipline (NSL is 1 and
+# options SL compiles if_sl.c).  Fourteen sources plus its modem library,
+# which is built as libacu.a and named in the third field.
+#
+# fsck.  4.3BSD's own, twelve files, and the reason the installer has been
+# skipping buildmini's two fsck steps: there was nothing to run.  An
+# installation floppy that cannot check the file system it just made is
+# telling half a story.
+#
+# It reads the raw device, so it needs no kernel support beyond what
+# disklabel and newfs already use.
+#
+fsck	etc/fsck/main.c,etc/fsck/setup.c,etc/fsck/pass1.c,etc/fsck/pass1b.c,etc/fsck/pass2.c,etc/fsck/pass3.c,etc/fsck/pass4.c,etc/fsck/pass5.c,etc/fsck/inode.c,etc/fsck/dir.c,etc/fsck/utilities.c,sys/sys/ufs_subr.c,sys/sys/ufs_tables.c	-	etc
+tip	usr.bin/tip/acu.c,usr.bin/tip/acutab.c,usr.bin/tip/cmds.c,usr.bin/tip/cmdtab.c,usr.bin/tip/cu.c,usr.bin/tip/hunt.c,usr.bin/tip/log.c,usr.bin/tip/partab.c,usr.bin/tip/remcap.c,usr.bin/tip/remote.c,usr.bin/tip/tip.c,usr.bin/tip/tipout.c,usr.bin/tip/uucplock.c,usr.bin/tip/value.c,usr.bin/tip/vars.c	acu	usr/bin
+ping	etc/ping.c	-	etc
+ftp	ucb/ftp/cmds.c,ucb/ftp/cmdtab.c,ucb/ftp/ftp.c,ucb/ftp/getpass.c,ucb/ftp/glob.c,ucb/ftp/main.c,ucb/ftp/pclose.c,ucb/ftp/ruserpass.c,ucb/ftp/domacro.c	-	usr/ucb
+#
+# dump and restore.  The release's dump(8)/restore(8), from etc/dump and
+# etc/restore; machine-independent (dev_bsize comes from the superblock),
+# and the pair the VAX kit's rootdump is written and read with.  `restore`
+# is what the miniroot's xtr runs to unpack rootdump.Z, so the medium has
+# to carry it; `dump` is what maketape on the installed disk uses to make
+# the next kit's rootdump.  Both were built only by pass B on the target
+# before this and were not on the medium at all.
+#
+# rdump and rrestore are the same sources compiled with -DRDUMP / -DRRESTORE
+# (runner.sh supplies the defines by name, as it does for tip and egrep);
+# rrestore is in the miniroot's get list, so the medium needs it too.
+#
+dump	etc/dump/dumpitime.c,etc/dump/dumpmain.c,etc/dump/dumpoptr.c,etc/dump/dumptape.c,etc/dump/dumptraverse.c,etc/dump/unctime.c	-	etc
+rdump	etc/dump/dumpitime.c,etc/dump/dumpmain.c,etc/dump/dumpoptr.c,etc/dump/dumprmt.c,etc/dump/dumptape.c,etc/dump/dumptraverse.c,etc/dump/unctime.c	-	etc
+restore	etc/restore/dirs.c,etc/restore/interactive.c,etc/restore/main.c,etc/restore/restore.c,etc/restore/symtab.c,etc/restore/tape.c,etc/restore/utilities.c	-	etc
+rrestore	etc/restore/dirs.c,etc/restore/interactive.c,etc/restore/main.c,etc/restore/restore.c,etc/restore/symtab.c,etc/restore/tape.c,etc/restore/utilities.c,etc/dump/dumprmt.c	-	etc
+
+#
+# THE MEDIUM'S INSTALL SET, batch 1 (M6 item 5).
+#
+#	The release puts 317 programs in /bin, /etc, /usr/bin and /usr/ucb;
+#	the medium carried 120 of them before this block.  These are the
+#	ordinary commands and server-side tools whose sources are portable
+#	(several were already built by pass B on the installed i386 and
+#	were simply not on the medium's list).  VAX-only hardware utilities
+#	and tools with no i386 device behind them are recorded in
+#	POSSIBLYMEANINGLESS.md rather than added here.
+#
+#	Where a program's source is generated, runner.sh's pre-step makes it
+#	(the same pattern as make's gram.c and expr.c): m4's m4y.c and bc's
+#	bc.c come from their .y grammars by yacc.
+#
+# /bin
+rcp	bin/rcp.c	-	bin
+time	bin/time.c	-	bin
+wall	bin/wall.c	-	bin
+write	bin/write.c	-	bin
+diff	bin/diff/diff.c,bin/diff/diffdir.c,bin/diff/diffreg.c	-	bin
+chgrp	-> chown	-	bin
+#
+# /usr/bin
+nohup	usr.bin/nohup.sh	-	usr/bin
+cal	usr.bin/cal.c	-	usr/bin
+cb	usr.bin/cb.c	-	usr/bin
+checkeq	usr.bin/checkeq.c	-	usr/bin
+crypt	usr.bin/crypt.c	-	usr/bin
+deroff	usr.bin/deroff.c	-	usr/bin
+mesg	usr.bin/mesg.c	-	usr/bin
+ptx	usr.bin/ptx.c	-	usr/bin
+spline	usr.bin/spline.c	-	usr/bin
+tc	usr.bin/tc.c	-	usr/bin
+tk	usr.bin/tk.c	-	usr/bin
+m4	usr.bin/m4/m4.c,usr.bin/m4/m4y.c	-	usr/bin
+dc	usr.bin/dc/dc.c	-	usr/bin
+find	usr.bin/find/find.c	-	usr/bin
+bc	usr.bin/bc.c	-	usr/bin
+#
+# /usr/ucb
+#
+# 20b is the release's 20-block output filter.  It calls alloca(), which the
+# port has in gen/gen.i386/alloca.s; the shipped libc.a carries it (batch
+# 12, after the hand-built archive was found not to include it).
+#
+20b	ucb/20b.c	-	usr/ucb
+apply	ucb/apply.c	-	usr/ucb
+biff	ucb/biff.c	-	usr/ucb
+checknr	ucb/checknr.c	-	usr/ucb
+clear	ucb/clear.c	term	usr/ucb
+colcrt	ucb/colcrt.c	-	usr/ucb
+finger	ucb/finger.c	-	usr/ucb
+f	-> finger	-	usr/ucb
+from	ucb/from.c	-	usr/ucb
+groups	ucb/groups.c	-	usr/ucb
+indent	ucb/indent/indent.c,ucb/indent/io.c,ucb/indent/lexi.c,ucb/indent/parse.c,ucb/indent/pr_comment.c,ucb/indent/args.c	-	usr/ucb
+last	ucb/last.c	-	usr/ucb
+lastcomm	ucb/lastcomm.c	-	usr/ucb
+leave	ucb/leave.c	-	usr/ucb
+lock	ucb/lock.c	-	usr/ucb
+logger	ucb/logger.c	-	usr/ucb
+mkstr	ucb/mkstr.c	-	usr/ucb
+msgs	ucb/msgs/msgs.c	term	usr/ucb
+netstat	ucb/netstat/host.c,ucb/netstat/inet.c,ucb/netstat/if.c,ucb/netstat/main.c,ucb/netstat/mbuf.c,ucb/netstat/route.c,ucb/netstat/unix.c,ucb/netstat/ns.c	-	usr/ucb
+quota	ucb/quota.c	-	usr/ucb
+rlogin	ucb/rlogin.c	-	usr/ucb
+rsh	ucb/rsh.c	-	usr/ucb
+ruptime	ucb/ruptime.c	-	usr/ucb
+rwho	ucb/rwho.c	-	usr/ucb
+sccs	ucb/sccs.c	-	usr/ucb
+script	ucb/script.c	-	usr/ucb
+soelim	ucb/soelim.c	-	usr/ucb
+symorder	ucb/symorder.c	-	usr/ucb
+tftp	ucb/tftp/main.c,ucb/tftp/tftp.c,ucb/tftp/tftpsubs.c	-	usr/ucb
+u	-> users	-	usr/ucb
+ul	ucb/ul.c	term	usr/ucb
+unexpand	ucb/unexpand.c	-	usr/ucb
+unifdef	ucb/unifdef.c	-	usr/ucb
+vacation	ucb/vacation.c	dbm	usr/ucb
+#
+# iostat, the disk and cpu statistics reader.  It reads /dev/kmem and
+# /vmunix, so it is installed setgid kmem (see get).  The kernel side is
+# real on this machine now: dk_ndrive, dk_busy/dk_time sampled by
+# hardclock, and the wd driver's transfer counters (HISTORY, "iostat:
+# the disk statistics the machine reports").
+#
+iostat	usr.bin/iostat.c	-	usr/bin
+vmstat	ucb/vmstat.c	-	usr/ucb
+whereis	ucb/whereis.c	-	usr/ucb
+which	ucb/which.csh	-	usr/ucb
+whois	ucb/whois.c	-	usr/ucb
+ctags	ucb/ctags/C.c,ucb/ctags/ctags.c,ucb/ctags/fortran.c,ucb/ctags/lisp.c,ucb/ctags/print.c,ucb/ctags/tree.c,ucb/ctags/yacc.c	-	usr/ucb
+error	ucb/error/errormain.c,ucb/error/errorinput.c,ucb/error/errorpi.c,ucb/error/errorsubr.c,ucb/error/errorfilter.c,ucb/error/errortouch.c	-	usr/ucb
+#
+# /etc
+chown	etc/chown.c	-	etc
+ac	etc/ac.c	-	etc
+accton	etc/accton.c	-	etc
+arp	etc/arp.c	-	etc
+badsect	etc/badsect.c	-	etc
+clri	etc/clri.c	-	etc
+comsat	etc/comsat.c	-	etc
+cron	etc/cron.c	-	etc
+dcheck	etc/dcheck.c	-	etc
+dmesg	etc/dmesg.c	-	etc
+dumpfs	etc/dumpfs.c	-	etc
+edquota	etc/edquota.c	-	etc
+fastboot	etc/fastboot.sh	-	etc
+fasthalt	etc/fasthalt.sh	-	etc
+fingerd	etc/fingerd.c	-	etc
+fsdb	etc/fsdb.c	-	etc
+fstat	etc/fstat.c	-	etc
+gettable	etc/gettable.c	-	etc
+icheck	etc/icheck.c	-	etc
+inetd	etc/inetd.c	-	etc
+kgmon	etc/kgmon.c	-	etc
+mkpasswd	etc/mkpasswd.c	-	etc
+mkproto	etc/mkproto.c	-	etc
+ncheck	etc/ncheck.c	-	etc
+pstat	etc/pstat.c	-	etc
+quot	etc/quot.c	-	etc
+quotacheck	etc/quotacheck.c	-	etc
+quotaon	etc/quotaon.c	-	etc
+quotaoff	-> quotaon	-	etc
+renice	etc/renice.c	-	etc
+repquota	etc/repquota.c	-	etc
+rexecd	etc/rexecd.c	-	etc
+rlogind	etc/rlogind.c	-	etc
+rmt	etc/rmt.c	-	etc
+rshd	etc/rshd.c	-	etc
+rwhod	etc/rwhod.c	-	etc
+sa	etc/sa.c	-	etc
+syslogd	etc/syslogd.c	-	etc
+telnetd	etc/telnetd.c,etc/getty/get_date.c,etc/getty/gettytab.c	-	etc
+trpt	etc/trpt.c	-	etc
+tunefs	etc/tunefs.c	-	etc
+vipw	etc/vipw.c	-	etc
+
+#
+# THE MEDIUM'S INSTALL SET, batch 2.
+#
+#	Network and terminal commands whose sources are portable and whose
+#	build rules are ordinary: tset/reset, telnet, talk, systat, sysline,
+#	window, and the server-side ftpd, tftpd, ntalkd, routed.
+#
+#	Field 3 may name several archives separated by commas: talk needs
+#	lcurses and ltermlib, systat adds libm, sysline needs both term
+#	libraries.  runner.sh splits the field on commas into -l paths.
+#
+# /usr/ucb
+#
+# window is NOT here: its 79 sources exceed the length of a row the
+# guest's shell/awk can carry (the row was read back with no second
+# field).  Its sources are in the release; a mechanism for long rows is
+# a separate question.
+tset	ucb/tset/tset.c	term	usr/ucb
+reset	-> tset	-	usr/ucb
+page	-> more	-	usr/ucb
+telnet	ucb/telnet/Source/commands.c,ucb/telnet/Source/main.c,ucb/telnet/Source/network.c,ucb/telnet/Source/ring.c,ucb/telnet/Source/sys_bsd.c,ucb/telnet/Source/sys_dos.c,ucb/telnet/Source/telnet.c,ucb/telnet/Source/terminal.c,ucb/telnet/Source/tn3270.c,ucb/telnet/Source/utilities.c	-	usr/ucb
+talk	ucb/talk/talk.c,ucb/talk/get_names.c,ucb/talk/display.c,ucb/talk/io.c,ucb/talk/ctl.c,ucb/talk/init_disp.c,ucb/talk/msgs.c,ucb/talk/get_addrs.c,ucb/talk/ctl_transact.c,ucb/talk/invite.c,ucb/talk/look_up.c	curses,term	usr/ucb
+systat	ucb/systat/cmds.c,ucb/systat/cmdtab.c,ucb/systat/disks.c,ucb/systat/fetch.c,ucb/systat/iostat.c,ucb/systat/keyboard.c,ucb/systat/vmstat.c,ucb/systat/main.c,ucb/systat/mbufs.c,ucb/systat/netcmds.c,ucb/systat/netstat.c,ucb/systat/pigs.c,ucb/systat/swap.c	curses,term,m	usr/ucb
+sysline	ucb/sysline/sysline.c	term,curses	usr/ucb
+#
+# /etc
+ftpd	etc/ftpd/ftpd.c,etc/ftpd/ftpcmd.c,etc/ftpd/glob.c	-	etc
+tftpd	etc/tftpd/tftpd.c,ucb/tftp/tftpsubs.c	-	etc
+ntalkd	etc/talkd/talkd.c,etc/talkd/announce.c,etc/talkd/process.c,etc/talkd/table.c,etc/talkd/print.c	-	etc
+#
+# named(8), the 4.3BSD name server (BIND 4.8), from the release's
+# etc/named.  version.c is generated at build time by newvers.sh from
+# Version.c -- %VERSION% and %WHOANDWHERE% substituted -- so runner.sh's
+# generation menu runs it before the source-existence check, as it does
+# newvers for the kernel.  The resolver calls (res_init, dn_comp, ...) are
+# in libc already; no archive is added.
+#
+named	etc/named/db_dump.c,etc/named/db_load.c,etc/named/db_lookup.c,etc/named/db_reload.c,etc/named/db_save.c,etc/named/db_update.c,etc/named/ns_forw.c,etc/named/ns_init.c,etc/named/ns_main.c,etc/named/ns_maint.c,etc/named/ns_req.c,etc/named/ns_resp.c,etc/named/ns_sort.c,etc/named/ns_stats.c,etc/named/version.c	-	etc
+routed	etc/routed/af.c,etc/routed/if.c,etc/routed/input.c,etc/routed/main.c,etc/routed/output.c,etc/routed/startup.c,etc/routed/tables.c,etc/routed/timer.c,etc/routed/trace.c,etc/routed/inet.c	-	etc
+
+#
+# ex/vi, the release's visual editor, and its links.
+#
+#	The release installs ex at /usr/ucb/ex and makes e, edit, vi and
+#	view links to it, plus /usr/bin/ex.  check_layout derives /usr/bin
+#	for ex (the one literal DESTDIR path in the install rule), so that
+#	is where the row goes; the four aliases live in /usr/ucb as upstream
+#	makes them.  exrecover and expreserve are not shipped: the editor
+#	works without them (they are recovery helpers only), and they are
+#	setuid programs in /usr/lib, which this medium's get does not carry.
+#
+#	The defines are ucb/ex/Makefile's OPTIONS, plus TABS=8.  ex_vars.h
+#	is the release's file; the Makefile rule that regenerates it runs
+#	csh makeoptions, which the build does not need because the header
+#	is already correct for these options.
+#
+ex	ucb/ex/ex.c,ucb/ex/ex_addr.c,ucb/ex/ex_cmds.c,ucb/ex/ex_cmds2.c,ucb/ex/ex_cmdsub.c,ucb/ex/ex_data.c,ucb/ex/ex_extern.c,ucb/ex/ex_get.c,ucb/ex/ex_io.c,ucb/ex/ex_put.c,ucb/ex/ex_re.c,ucb/ex/ex_set.c,ucb/ex/ex_subr.c,ucb/ex/ex_tagio.c,ucb/ex/ex_temp.c,ucb/ex/ex_tty.c,ucb/ex/ex_unix.c,ucb/ex/ex_v.c,ucb/ex/ex_vadj.c,ucb/ex/ex_vget.c,ucb/ex/ex_vmain.c,ucb/ex/ex_voper.c,ucb/ex/ex_vops.c,ucb/ex/ex_vops2.c,ucb/ex/ex_vops3.c,ucb/ex/ex_vput.c,ucb/ex/ex_vwind.c,ucb/ex/printf.c	term	usr/bin
+e	-> ex	-	usr/ucb
+edit	-> ex	-	usr/ucb
+vi	-> ex	-	usr/ucb
+view	-> ex	-	usr/ucb
+
+#
+# gprof(1): the call-graph profiler.  Its machine half is the port's
+# ucb/gprof/i386.c (the decoder is shared with adb and dbx, so the xdis
+# source travels in this row too and is compiled with -DXDIS_LIB, which
+# drops xdis.c's own main()).
+#
+gprof	ucb/gprof/gprof.c,ucb/gprof/arcs.c,ucb/gprof/dfn.c,ucb/gprof/lookup.c,ucb/gprof/i386.c,ucb/gprof/hertz.c,ucb/gprof/printgprof.c,ucb/gprof/printlist.c,lib/xdis/xdis.c	-	usr/ucb
+
+#
+# THE MEDIUM'S INSTALL SET, batch 3.
+#
+#	The C shell, the profiler and plotter, the man and mail utilities
+#	that are one or two sources, and the two resolver tools.  Each was
+#	compiled and linked by pass B on the installed disk before it was
+#	added here; what was missing was the medium's own row.
+#
+#	ratfor's r.c is generated from r.y by yacc, as make's gram.c and
+#	bc.c are; nslookup's commands.c is generated from commands.l by lex,
+#	as awk's scanner is.  Both are generated on the build guest and the
+#	generated file is listed here because that is what the recipe reads.
+#
+# csh: -DTELL -DVFORK -DFILEC is bin/csh's own DEFS.  The release's
+# Makefile pipes each source through xstr for string sharing; that is an
+# optimisation and strings.o is not needed when the sources are compiled
+# directly, so no xstr pass is done here.
+#
+csh	bin/csh/alloc.c,bin/csh/doprnt.c,bin/csh/sh.c,bin/csh/sh.char.c,bin/csh/sh.dir.c,bin/csh/sh.dol.c,bin/csh/sh.err.c,bin/csh/sh.exec.c,bin/csh/sh.exp.c,bin/csh/sh.file.c,bin/csh/sh.func.c,bin/csh/sh.glob.c,bin/csh/sh.hist.c,bin/csh/sh.init.c,bin/csh/sh.lex.c,bin/csh/sh.misc.c,bin/csh/sh.parse.c,bin/csh/sh.print.c,bin/csh/sh.proc.c,bin/csh/sh.sem.c,bin/csh/sh.set.c,bin/csh/sh.time.c	-	bin
+#
+# /usr/bin
+#
+prof	usr.bin/prof/prof.c	plot	usr/bin
+graph	usr.bin/graph/graph.c	plot,m	usr/bin
+ratfor	usr.bin/ratfor/r0.c,usr.bin/ratfor/r1.c,usr.bin/ratfor/r2.c,usr.bin/ratfor/rio.c,usr.bin/ratfor/rlex.c,usr.bin/ratfor/rlook.c,usr.bin/ratfor/r.c	-	usr/bin
+#
+# /usr/ucb
+#
+man	ucb/man/man.c	-	usr/ucb
+apropos	ucb/man/apropos.c	-	usr/ucb
+whatis	-> apropos	-	usr/ucb
+fmt	ucb/Mail/fmt.c,ucb/Mail/head.c	-	usr/ucb
+nsquery	etc/named/tools/nsquery.c	-	usr/ucb
+nslookup	etc/named/tools/nslookup/main.c,etc/named/tools/nslookup/getinfo.c,etc/named/tools/nslookup/debug.c,etc/named/tools/nslookup/send.c,etc/named/tools/nslookup/skip.c,etc/named/tools/nslookup/list.c,etc/named/tools/nslookup/subr.c,etc/named/tools/nslookup/commands.c	ln	usr/ucb
+
+#
+# THE MEDIUM'S INSTALL SET, batch 4.
+#
+#	The /etc daemons and small commands whose sources are portable and
+#	which need no installed helper files beyond what is already on the
+#	medium: the host-table builder, the XNS router, the time daemon and
+#	its control, and the UUCP login server; cu (a link to tip, as the
+#	release's tip Makefile makes it); the xsend trio; and Berkeley Mail.
+#
+# /etc
+#
+htable	etc/htable/htable.c,etc/htable/parse.c,etc/htable/scan.c	-	etc
+XNSrouted	etc/XNSrouted/af.c,etc/XNSrouted/if.c,etc/XNSrouted/input.c,etc/XNSrouted/main.c,etc/XNSrouted/output.c,etc/XNSrouted/startup.c,etc/XNSrouted/tables.c,etc/XNSrouted/timer.c,etc/XNSrouted/trace.c	-	etc
+#
+# timed and timedc share byteorder.c, measure.c and the checksum; the
+# release's cksum.${MACHINE}.c has no i386 file and none of its three
+# assembles here, so the port supplies usr/src/etc/timed/cksum.i386.c
+# (checked against the release's in_cksum by tools/check_cksum.py).
+#
+timed	etc/timed/acksend.c,etc/timed/candidate.c,etc/timed/correct.c,etc/timed/master.c,etc/timed/networkdelta.c,etc/timed/readmsg.c,etc/timed/slave.c,etc/timed/timed.c,etc/timed/byteorder.c,etc/timed/measure.c,etc/timed/cksum.i386.c	-	etc
+timedc	etc/timed/cmds.c,etc/timed/cmdtab.c,etc/timed/timedc.c,etc/timed/byteorder.c,etc/timed/measure.c,etc/timed/cksum.i386.c	-	etc
+uucpd	usr.bin/uucp/uucpd.c	-	etc
+#
+# /usr/bin
+#
+cu	-> tip	-	usr/bin
+enroll	usr.bin/xsend/enroll.c,usr.bin/xsend/lib.c	mp	usr/bin
+xget	usr.bin/xsend/xget.c,usr.bin/xsend/lib.c	mp	usr/bin
+xsend	usr.bin/xsend/xsend.c,usr.bin/xsend/lib.c	mp	usr/bin
+#
+# /usr/ucb
+#
+# Mail: the release's Makefile runs every source through xstr for string
+# sharing and links strings.o/flsbuf.o; the sources compile directly
+# without xstr, and libc provides _flsbuf.  Compiled as 25 sources.  mail
+# is a link to Mail (ucb/Mail/Makefile's install rule).
+#
+Mail	ucb/Mail/aux.c,ucb/Mail/cmd1.c,ucb/Mail/cmd2.c,ucb/Mail/cmd3.c,ucb/Mail/cmdtab.c,ucb/Mail/collect.c,ucb/Mail/config.c,ucb/Mail/edit.c,ucb/Mail/fio.c,ucb/Mail/getname.c,ucb/Mail/head.c,ucb/Mail/v7.local.c,ucb/Mail/lex.c,ucb/Mail/list.c,ucb/Mail/main.c,ucb/Mail/names.c,ucb/Mail/optim.c,ucb/Mail/popen.c,ucb/Mail/quit.c,ucb/Mail/send.c,ucb/Mail/strings.c,ucb/Mail/temp.c,ucb/Mail/tty.c,ucb/Mail/vars.c,ucb/Mail/version.c	-	usr/ucb
+mail	-> Mail	-	usr/ucb
+
+#
+# THE MEDIUM'S INSTALL SET, batch 5.
+#
+#	The roff preprocessors (eqn, neqn, tbl), the EFL translator, the
+#	refer family, calendar, sendbug and vgrind.  The helper binaries and
+#	tables these commands read at run time are toolchain.list rows
+#	(/usr/lib/calendar, /usr/lib/refer/{mkey,inv,hunt}, /usr/lib/vfontedpr,
+#	/usr/lib/bugfiler, /usr/lib/vgrindefs, /usr/lib/bugformat, and the
+#	tmac files in /usr/lib/tmac).
+#
+# /usr/bin
+#
+# eqn and neqn share common_source/e.c, generated from e.y by yacc -d;
+# eqn is the troff preprocessor, neqn the terminal (nroff) one, and the
+# only difference in the build is -DNEQN.
+
+eqn	usr.bin/eqn/common_source/e.c,usr.bin/eqn/common_source/diacrit.c,usr.bin/eqn/common_source/eqnbox.c,usr.bin/eqn/common_source/font.c,usr.bin/eqn/common_source/fromto.c,usr.bin/eqn/common_source/funny.c,usr.bin/eqn/common_source/glob.c,usr.bin/eqn/common_source/integral.c,usr.bin/eqn/common_source/io.c,usr.bin/eqn/common_source/lex.c,usr.bin/eqn/common_source/lookup.c,usr.bin/eqn/common_source/mark.c,usr.bin/eqn/common_source/matrix.c,usr.bin/eqn/common_source/move.c,usr.bin/eqn/common_source/over.c,usr.bin/eqn/common_source/paren.c,usr.bin/eqn/common_source/pile.c,usr.bin/eqn/common_source/shift.c,usr.bin/eqn/common_source/size.c,usr.bin/eqn/common_source/sqrt.c,usr.bin/eqn/common_source/text.c	-	usr/bin
+neqn	usr.bin/eqn/common_source/e.c,usr.bin/eqn/common_source/diacrit.c,usr.bin/eqn/common_source/eqnbox.c,usr.bin/eqn/common_source/font.c,usr.bin/eqn/common_source/fromto.c,usr.bin/eqn/common_source/funny.c,usr.bin/eqn/common_source/glob.c,usr.bin/eqn/common_source/integral.c,usr.bin/eqn/common_source/io.c,usr.bin/eqn/common_source/lex.c,usr.bin/eqn/common_source/lookup.c,usr.bin/eqn/common_source/mark.c,usr.bin/eqn/common_source/matrix.c,usr.bin/eqn/common_source/move.c,usr.bin/eqn/common_source/over.c,usr.bin/eqn/common_source/paren.c,usr.bin/eqn/common_source/pile.c,usr.bin/eqn/common_source/shift.c,usr.bin/eqn/common_source/size.c,usr.bin/eqn/common_source/sqrt.c,usr.bin/eqn/common_source/text.c	-	usr/bin
+# tbl: the table preprocessor, 21 sources with no generated file.
+
+tbl	usr.bin/tbl/t0.c,usr.bin/tbl/t1.c,usr.bin/tbl/t2.c,usr.bin/tbl/t3.c,usr.bin/tbl/t4.c,usr.bin/tbl/t5.c,usr.bin/tbl/t6.c,usr.bin/tbl/t7.c,usr.bin/tbl/t8.c,usr.bin/tbl/t9.c,usr.bin/tbl/tb.c,usr.bin/tbl/tc.c,usr.bin/tbl/te.c,usr.bin/tbl/tf.c,usr.bin/tbl/tg.c,usr.bin/tbl/ti.c,usr.bin/tbl/tm.c,usr.bin/tbl/ts.c,usr.bin/tbl/tt.c,usr.bin/tbl/tu.c,usr.bin/tbl/tv.c	-	usr/bin
+# efl: the EFL (extended Fortran language) translator.  gram.c comes
+# from gram.head/gram.dcl/gram.expr/gram.exec through yacc (the tokens
+# list supplies the names), and lex.c from lex.l through lex and fixuplex.
+
+efl	usr.bin/efl/addr.c,usr.bin/efl/alloc.c,usr.bin/efl/blklab.c,usr.bin/efl/dcl.c,usr.bin/efl/dclgen.c,usr.bin/efl/error.c,usr.bin/efl/exec.c,usr.bin/efl/field.c,usr.bin/efl/free.c,usr.bin/efl/gram.c,usr.bin/efl/icfile.c,usr.bin/efl/init.c,usr.bin/efl/io.c,usr.bin/efl/lex.c,usr.bin/efl/main.c,usr.bin/efl/misc.c,usr.bin/efl/mk.c,usr.bin/efl/namgen.c,usr.bin/efl/pass2.c,usr.bin/efl/print.c,usr.bin/efl/simple.c,usr.bin/efl/struct.c,usr.bin/efl/symtab.c,usr.bin/efl/tailor.c,usr.bin/efl/temp.c	-	usr/bin
+#
+# the refer family: refer is a filter that reads a bibliography; addbib,
+# lookbib and sortbib are the simple database tools; roffbib and indxbib
+# are shell scripts.  refer runs mkey, inv and hunt from /usr/lib/refer
+# (toolchain.list); lookbib runs hunt.
+#
+
+refer	usr.bin/refer/deliv2.c,usr.bin/refer/glue1.c,usr.bin/refer/glue2.c,usr.bin/refer/glue3.c,usr.bin/refer/glue4.c,usr.bin/refer/glue5.c,usr.bin/refer/hunt2.c,usr.bin/refer/hunt3.c,usr.bin/refer/hunt5.c,usr.bin/refer/hunt6.c,usr.bin/refer/hunt7.c,usr.bin/refer/hunt8.c,usr.bin/refer/hunt9.c,usr.bin/refer/mkey3.c,usr.bin/refer/refer0.c,usr.bin/refer/refer1.c,usr.bin/refer/refer2.c,usr.bin/refer/refer4.c,usr.bin/refer/refer5.c,usr.bin/refer/refer6.c,usr.bin/refer/refer7.c,usr.bin/refer/refer8.c,usr.bin/refer/shell.c	-	usr/bin
+addbib	usr.bin/refer/addbib.c	-	usr/bin
+lookbib	usr.bin/refer/lookbib.c	-	usr/bin
+sortbib	usr.bin/refer/sortbib.c	-	usr/bin
+roffbib	usr.bin/refer/roffbib.sh	-	usr/bin
+indxbib	usr.bin/refer/indxbib.sh	-	usr/bin
+calendar	usr.bin/calendar/calendar.sh	-	usr/bin
+#
+# /usr/ucb
+#
+# sendbug and vgrind are scripts; their helpers (bugfiler and bugformat;
+# vfontedpr, vgrindefs and tmac.vgrind) are toolchain.list rows at the
+# paths the scripts name.
+#
+
+sendbug	ucb/sendbug/sendbug.sh	-	usr/ucb
+vgrind	ucb/vgrind/vgrind.sh	-	usr/ucb
+
+#
+# THE MEDIUM'S INSTALL SET, batch 6.
+#
+#	nroff and troff, the two roff formatters.  They share common_source
+#	and each adds its own directory (nroff/n6.c n10.c ntab.c;
+#	troff/t6.c t10.c tab3.c).  Both link no library beyond libc.  The
+#	driving tables nroff reads from /usr/lib/term and the font width
+#	tables troff reads from /usr/lib/font are toolchain.list rows, built
+#	from the release's own C files by runner.sh; so are the tmac macros
+#	(nroff -man, -ms, -me read /usr/lib/tmac/tmac.*).
+#
+nroff	usr.bin/roff/common_source/ni.c,usr.bin/roff/common_source/nii.c,usr.bin/roff/common_source/n1.c,usr.bin/roff/common_source/n2.c,usr.bin/roff/common_source/n3.c,usr.bin/roff/common_source/n4.c,usr.bin/roff/common_source/n5.c,usr.bin/roff/common_source/n7.c,usr.bin/roff/common_source/n8.c,usr.bin/roff/common_source/n9.c,usr.bin/roff/common_source/hytab.c,usr.bin/roff/common_source/suftab.c,usr.bin/roff/nroff/n6.c,usr.bin/roff/nroff/n10.c,usr.bin/roff/nroff/ntab.c	-	usr/bin
+troff	usr.bin/roff/common_source/ni.c,usr.bin/roff/common_source/nii.c,usr.bin/roff/common_source/n1.c,usr.bin/roff/common_source/n2.c,usr.bin/roff/common_source/n3.c,usr.bin/roff/common_source/n4.c,usr.bin/roff/common_source/n5.c,usr.bin/roff/common_source/n7.c,usr.bin/roff/common_source/n8.c,usr.bin/roff/common_source/n9.c,usr.bin/roff/common_source/hytab.c,usr.bin/roff/common_source/suftab.c,usr.bin/roff/troff/t6.c,usr.bin/roff/troff/t10.c,usr.bin/roff/troff/tab3.c	-	usr/bin
+
+#
+# THE MEDIUM'S INSTALL SET, batch 7.
+#
+#	spell and its two support programs, and diction/style/explain.
+#	The commands themselves are the release's shell scripts; the
+#	programs they run (dprog, style1-3, /usr/lib/spell) and the data
+#	they read (dict.d, explain.d, the /usr/dict word lists and hash
+#	tables) are toolchain.list rows, built and staged by runner.sh.
+#
+#	spell is the script spell.sh; its binary is /usr/lib/spell, as the
+#	release installs it (so the artifact is spell_bin -- the bare name
+#	is the script's row here).
+#
+spell	usr.bin/spell/spell.sh	-	usr/bin
+spellin	usr.bin/spell/spellin.c	-	usr/bin
+spellout	usr.bin/spell/spellout.c	-	usr/bin
+diction	usr.bin/diction/diction.sh	-	usr/bin
+style	usr.bin/diction/style.sh	-	usr/bin
+explain	usr.bin/diction/explain.sh	-	usr/bin
+
+#
+# THE MEDIUM'S INSTALL SET, batch 8.
+#
+#	plot(1) and its sixteen device drivers, lpc.  The drivers are
+#	installed to /usr/bin by the release's plot Makefile through a
+#	`for i in ${ALL}' loop; each is a driver.c (or crtdriver.c +
+#	crtplot.c, or atoplot.c, or plottoa.c) linked against the plot
+#	device archive, several also with -lm (and crtplot/dumbplot with
+#	termcap, crtplot with curses).  The archives are the libplot
+#	family already on the medium.
+#
+#	plot(1) itself is plot.sh, a script dispatching by -T to the driver
+#	of the terminal; its rows are the release's names.
+#
+plot	usr.bin/plot/plot.sh	-	usr/bin
+tek	usr.bin/plot/driver.c	4014,m	usr/bin
+t4013	usr.bin/plot/driver.c	4013,m	usr/bin
+t300	usr.bin/plot/driver.c	300,m	usr/bin
+t300s	usr.bin/plot/driver.c	300s,m	usr/bin
+t450	usr.bin/plot/driver.c	450,m	usr/bin
+aedplot	usr.bin/plot/driver.c	plotaed	usr/bin
+bgplot	usr.bin/plot/driver.c	plotbg,m	usr/bin
+crtplot	usr.bin/plot/crtdriver.c,usr.bin/plot/crtplot.c	curses,termcap,m	usr/bin
+dumbplot	usr.bin/plot/driver.c	plotdumb,termcap,m	usr/bin
+gigiplot	usr.bin/plot/driver.c	plotgigi,m	usr/bin
+hpplot	usr.bin/plot/driver.c	plot2648,m	usr/bin
+hp7221plot	usr.bin/plot/driver.c	plot7221,m	usr/bin
+implot	usr.bin/plot/driver.c	plotimagen,m	usr/bin
+atoplot	usr.bin/plot/atoplot.c	plot,m	usr/bin
+plottoa	usr.bin/plot/plottoa.c	-	usr/bin
+grnplot	usr.bin/plot/driver.c	plotgrn,m	usr/bin
+#
+# lpc(8): the line-printer control program, built from usr.lib/lpr's
+# own sources (the same L5SRCS as its Makefile).  /etc/lpc is mode
+# 2711 on a VAX; the medium's copy is stored without the setgid bit
+# because the build does not run chown.  get installs it setgid daemon
+# with /usr/bin/install, as it does the rest of the family below.
+#
+lpc	usr.lib/lpr/lpc.c,usr.lib/lpr/cmds.c,usr.lib/lpr/cmdtab.c,usr.lib/lpr/startdaemon.c,usr.lib/lpr/common.c,usr.lib/lpr/printcap.c	-	etc
+#
+# The rest of the print-spooler family, from the same usr.lib/lpr
+# Makefile: lpr, lpq, lprm and lptest in /usr/ucb (modes 6711 root:daemon
+# for lpr/lpq/lprm on a VAX), pac in /etc.  lpd and lpf are /usr/lib
+# helpers and travel in toolchain.list.  The release's Makefile writes
+# their install paths as ${DESTDIR}/${BINDIR}/... where BINDIR=/usr/ucb;
+# tools/check_layout.py resolves that variable now, which is how these
+# four reached the release map and the missing count at all.
+#
+# The sources are the Makefile's own L2SRCS, L3SRCS, L4SRCS, L6SRCS and
+# L7SRCS; printcap.c is the printcap reader common to all of them.
+#
+lpr	usr.lib/lpr/lpr.c,usr.lib/lpr/startdaemon.c,usr.lib/lpr/printcap.c	-	usr/ucb
+lpq	usr.lib/lpr/lpq.c,usr.lib/lpr/displayq.c,usr.lib/lpr/common.c,usr.lib/lpr/printcap.c	-	usr/ucb
+lprm	usr.lib/lpr/lprm.c,usr.lib/lpr/rmjob.c,usr.lib/lpr/startdaemon.c,usr.lib/lpr/common.c,usr.lib/lpr/printcap.c	-	usr/ucb
+lptest	usr.lib/lpr/lptest.c	-	usr/ucb
+pac	usr.lib/lpr/pac.c,usr.lib/lpr/printcap.c	-	etc
+#
+# config(8), the kernel configurator, from the release's etc/config.  y.tab.c
+# and lex.yy.c do not exist in the tree -- the Makefile's clean removes
+# them -- so runner.sh generates them from config.y and config.l the way it
+# generates make's gram.c and lex's parser.c.  The generators for VAX and
+# Tahoe are the release's and stay; mki386.c is the port's.  ln (libln.a) is
+# the library the release's Makefile links, for lex's yyless().
+#
+config	etc/config/y.tab.c,etc/config/lex.yy.c,etc/config/main.c,etc/config/mkglue.c,etc/config/mkheaders.c,etc/config/mkioconf.c,etc/config/mkmakefile.c,etc/config/mki386.c,etc/config/mkswapconf.c	ln	etc
+#
+# termcap(5): the terminal capability data base.  termcap.src is the
+# release's source in etc/termcap; the port's Makefile there copies it
+# un-reordered (the reorder is an ordering, not content).  It is data, not
+# a program, so the row is @built-by-runner.sh and runner.sh stages it.
+#
+termcap	@built-by-runner.sh	-	etc
+#
+# tn3270(1) and mset(1): the release's ucb/tn3270 3270 terminal emulator
+# and its keymap editor.  The program is telnet.c (the tn3270 copy, built
+# with -DTN3270) plus the five sub-libraries' sources (api, ascii, ctlr,
+# general, sys_curses); the libraries are listed as sources rather than
+# archives because the one-path loop makes objects, not archives.  tn3270
+# links curses and termcap (the release's -lcurses -ltermlib).  mset is
+# the keypad-mapping editor and needs astosc.c for ascii_to_index.
+#
+# Four of the sources #include generated tables (api/astosc.out,
+# api/asc_disp.out, api/disp_asc.out, ctlr/kbd.out); runner.sh generates
+# them with the release's tools before compiling, in the tn3270) case.
+# The destination is declared in tools/check_layout.py's ADDITIONS because
+# the release's install rule is in a lower-case makefile.
+#
+tn3270	ucb/tn3270/telnet.c,ucb/tn3270/api/apilib.c,ucb/tn3270/api/api_bsd.c,ucb/tn3270/api/api_exch.c,ucb/tn3270/api/asc_ebc.c,ucb/tn3270/api/astosc.c,ucb/tn3270/api/dctype.c,ucb/tn3270/api/disp_asc.c,ucb/tn3270/api/ebc_disp.c,ucb/tn3270/ascii/map3270.c,ucb/tn3270/ascii/termin.c,ucb/tn3270/ctlr/api.c,ucb/tn3270/ctlr/inbound.c,ucb/tn3270/ctlr/oia.c,ucb/tn3270/ctlr/options.c,ucb/tn3270/ctlr/outbound.c,ucb/tn3270/general/globals.c,ucb/tn3270/general/genbsubs.c,ucb/tn3270/sys_curses/system.c,ucb/tn3270/sys_curses/termout.c	curses,termcap	usr/ucb
+mset	ucb/tn3270/ascii/mset.c,ucb/tn3270/ascii/map3270.c,ucb/tn3270/api/astosc.c	-	usr/ucb
+#
+# map3270(5): the terminalcapability-style key-mapping table tn3270 and
+# mset read from /etc/map3270 (ascii/map3270.c's default).  It ships with
+# the release's etc/termcap directory beside termcap.src and is staged by
+# runner.sh with termcap; a row because get must install it at /etc.
+#
+map3270	@built-by-runner.sh	-	etc
+#
+# sendmail(8) and its three names: sendmail itself at /usr/lib/sendmail
+# (the release's src/Makefile), mailq and newaliases as links to it in
+# /usr/ucb (the same Makefile's `ln -s` lines).  rmail, the UUCP mail
+# server, is the one program in usr.lib/sendmail/aux that is a separate
+# binary installed in /bin.
+#
+# The sources are the Makefile's SRCS, ended by version.c and NOT
+# Version.c: the latter is generated from it (with SCCS history under
+# #ifdef COMMENT) and both in one row would define Version twice.  The
+# include directory is named in runner.sh's dflags; -DVMUNIX is the
+# Makefile's own CFLAGS and selects named, dbm, smtp, queue and daemon
+# mode.  libdbm is linked because conf.h sets DBM (and alias.c calls
+# dbminit/fetch/store).  usr.lib/sendmail/src/domain.c in this tree is the
+# port's copy: the release left h_errno undeclared in getcanonname().
+#
+# The destination is stated in tools/check_layout.py's ADDITIONS because
+# the release installs sendmail with a bare name before ${DESTDIR}/usr/lib,
+# which the release-map parser does not resolve.
+#
+sendmail	usr.lib/sendmail/src/alias.c,usr.lib/sendmail/src/arpadate.c,usr.lib/sendmail/src/clock.c,usr.lib/sendmail/src/collect.c,usr.lib/sendmail/src/conf.c,usr.lib/sendmail/src/convtime.c,usr.lib/sendmail/src/daemon.c,usr.lib/sendmail/src/deliver.c,usr.lib/sendmail/src/domain.c,usr.lib/sendmail/src/envelope.c,usr.lib/sendmail/src/err.c,usr.lib/sendmail/src/headers.c,usr.lib/sendmail/src/macro.c,usr.lib/sendmail/src/main.c,usr.lib/sendmail/src/parseaddr.c,usr.lib/sendmail/src/queue.c,usr.lib/sendmail/src/readcf.c,usr.lib/sendmail/src/recipient.c,usr.lib/sendmail/src/savemail.c,usr.lib/sendmail/src/srvrsmtp.c,usr.lib/sendmail/src/stab.c,usr.lib/sendmail/src/stats.c,usr.lib/sendmail/src/sysexits.c,usr.lib/sendmail/src/trace.c,usr.lib/sendmail/src/usersmtp.c,usr.lib/sendmail/src/util.c,usr.lib/sendmail/src/version.c	dbm	usr/lib
+newaliases	-> sendmail	-	usr/ucb
+mailq	-> sendmail	-	usr/ucb
+#
+# rmail(8), sendmail's UUCP front end, from the same package's aux
+# directory.  aux/Makefile builds it alone (rmail: rmail.o) and installs
+# it at /bin/rmail; it talks to /usr/lib/sendmail through popen().
+#
+rmail	usr.lib/sendmail/aux/rmail.c	-	bin
+#
+# learn(1), the CAI tutorial.  The binary is the Makefile's OBJS (no
+# lrntee or lcount: those are helpers installed under /usr/lib/learn/bin
+# by the runner's learn block, with the lesson tree itself).  The
+# Makefile's -DBSD4_2 selects the directory-reading and stdio arms.
+#
+learn	usr.bin/learn/copy.c,usr.bin/learn/dounit.c,usr.bin/learn/getlesson.c,usr.bin/learn/learn.c,usr.bin/learn/list.c,usr.bin/learn/mem.c,usr.bin/learn/makpipe.c,usr.bin/learn/maktee.c,usr.bin/learn/mysys.c,usr.bin/learn/selsub.c,usr.bin/learn/selunit.c,usr.bin/learn/start.c,usr.bin/learn/whatnow.c,usr.bin/learn/wrapup.c	-	usr/bin
+#
+# lint(1).  /usr/bin/lint is 4.3BSD's SHELL driver script; the compiler
+# passes, the library descriptions and their .ln files live in
+# /usr/lib/lint and are built and packaged by runner.sh's lint block -- so
+# the row is @built-by-runner.sh, like termcap.  The release's install
+# rule installs SHELL at /usr/bin/lint, which is where check_layout.py
+# finds this destination.
+#
+lint	@built-by-runner.sh	-	usr/bin
+#
+# window(1): the Berkeley window system (ucb/window), a terminal
+# multiplexer on termcap.  Its 79 sources are given as a glob: the
+# Makefile's SRCS is exactly the *.c files in that directory (79 in
+# both), and a row naming all of them would be about 1600 bytes -- long
+# enough that the guest shell's read of the list corrupted its own
+# stack, which is how the earlier attempt at this row appeared as "no
+# second field".  runner.sh expands a glob in the field against
+# /usr/src before compiling; the Makefile's -ltermcap is the port's
+# libtermcap.a, and -R collapses to nothing here.
+#
+window	ucb/window/*.c	termcap	usr/ucb
+#
+# units(1): the unit-conversion program (usr.bin/units.c).  Its table is
+# the release's usr.bin/units.lib, which the Makefile installs at
+# /usr/lib/units -- the path units.c compiles in as dfile -- carried by
+# the toolchain.list row units.lib.
+#
+units	usr.bin/units.c	-	usr/bin
+#
+# diff3(1): the /usr/bin/diff3 is the release's diff3.sh shell driver,
+# and the engine it execs is the C program the Makefile installs as
+# /usr/lib/diff3 (the toolchain.list row diff3_bin).  The driver's
+# install line uses $(DESTDIR) in parentheses, which the install map
+# did not read until batch 17.
+#
+diff3	usr.bin/diff3/diff3.sh	-	usr/bin
+#
+# zic(8) and zdump(8): the time-zone compiler and dumper, from
+# etc/tzone.  zic's OBJS are zic.c scheck.c ialloc.c; zdump's are
+# zdump.c ialloc.c (the Makefile's TZCOBJS and TZDOBJS).  zic installs
+# the zone files into /etc/zoneinfo as part of its own install rule on
+# a VAX; the medium carries the programs, and zoneinfo is not built
+# here.
+#
+zic	etc/tzone/zic.c,etc/tzone/ialloc.c,etc/tzone/scheck.c	-	etc
+zdump	etc/tzone/zdump.c,etc/tzone/ialloc.c	-	etc
+#
+# mkhosts(8): builds the ndbm /etc/hosts database, from etc/mkhosts.c.
+# etc/Makefile lists it OPTIONAL ("if gethosts() is not in libc, mkhosts
+# isn't installed") -- this port's libc has gethostent (the wrapper over
+# _gethtent added when the named configuration was ported), so it
+# builds and links.
+#
+mkhosts	etc/mkhosts.c	-	etc
+#
+# SCCS, usr.bin/sccscmds: the version-control suite the ucb `sccs'
+# front end (already on the medium) drives.  The 14 commands are built
+# by runner.sh's SCCS block -- each is one source plus alloc.c linked
+# against the private comobj.a/libpw.a/libPW.a/libwrt.a, which are not
+# installed on the machine and so are not toolchain.list rows.  chghist
+# and rmdel are links to rmchg (the release's `ln rmchg chghist' etc.),
+# sccsdiff is its shell script, and help.c installs as sccshelp.
+#
+admin	@built-by-runner.sh	-	usr/bin
+bdiff	@built-by-runner.sh	-	usr/bin
+chghist	-> rmchg	-	usr/bin
+cmt	@built-by-runner.sh	-	usr/bin
+comb	@built-by-runner.sh	-	usr/bin
+delta	@built-by-runner.sh	-	usr/bin
+get	@built-by-runner.sh	-	usr/bin
+prs	@built-by-runner.sh	-	usr/bin
+prt	@built-by-runner.sh	-	usr/bin
+rmchg	@built-by-runner.sh	-	usr/bin
+rmdel	-> rmchg	-	usr/bin
+sccsdiff	usr.bin/sccscmds/cmd/sccsdiff.sh	-	usr/bin
+sccshelp	@built-by-runner.sh	-	usr/bin
+snull	@built-by-runner.sh	-	usr/bin
+stree	@built-by-runner.sh	-	usr/bin
+val	@built-by-runner.sh	-	usr/bin
+what	@built-by-runner.sh	-	usr/bin
+#
+# at, atq, atrm: the timing daemon's client side, from usr.bin/at.  The
+# three binaries are one source each (at.c, atq.c, atrm.c); the fourth
+# source in that directory, atrun.c, installs at /usr/lib/atrun and is
+# the toolchain.list row atrun.  The release installs at, atq and atrm
+# 4755 root:bin -- they write the spool in /usr/spool/at, which is root's
+# -- and get sets that mode.
+#
+at	usr.bin/at/at.c	-	usr/bin
+atq	usr.bin/at/atq.c	-	usr/bin
+atrm	usr.bin/at/atrm.c	-	usr/bin
+#
+# struct(1): the shell driver is usr.bin/struct/struct (a sh script the
+# release installs at /usr/bin/struct); it runs /usr/lib/struct/structure
+# and /usr/lib/struct/beautify, the two binaries built in runner.sh as
+# the toolchain.list rows structure and beautify.  The script is copied
+# by runner.sh, as termcap and map3270 are: the name has no .sh, and
+# that is the release's own source name.
+#
+struct	@built-by-runner.sh	-	usr/bin
+#
+# rdist(1): the remote file-distribution program (ucb/rdist), installed
+# at /usr/ucb/rdist 4751 root:bin by ucb/rdist/Makefile.  Its parser
+# gram.c is generated from gram.y by yacc, as make's gram.c is; the
+# other five sources are the row's.  The Makefile's -DRDIST is the
+# source's own default in docmd.c, so no define is needed.
+#
+rdist	ucb/rdist/docmd.c,ucb/rdist/expand.c,ucb/rdist/gram.c,ucb/rdist/lookup.c,ucb/rdist/main.c,ucb/rdist/server.c	-	usr/ucb

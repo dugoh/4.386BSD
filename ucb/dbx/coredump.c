@@ -37,33 +37,24 @@ private Map datamap, stkmap;
 private File objfile;
 private struct exec hdr;
 
+/*
+ *	PORT: NO KERNEL INFORMATION IN A CORE FILE ON THIS MACHINE.
+ *
+ *	Upstream reads the VAX kernel-debugging symbols here -- Sysmap,
+ *	Syssize, masterpaddr -- and turns masterpaddr into a physical address
+ *	with PG_PFNUM, so that dbx -k can walk the kernel's page tables out of
+ *	/dev/mem.  THIS MACHINE HAS NONE OF IT: no system page map, no
+ *	masterpaddr, and `struct pte' here is a frame number with no PG_*
+ *	bits (sys/i386/pte.h says at length why).  It also has no /dev/mem.
+ *
+ *	So the function says so and returns.  Its caller, coredump_readin,
+ *	calls it only when a core has kernel symbols in it, which on this
+ *	machine none does.  Making it a no-op rather than deleting it keeps
+ *	coredump.c the release's file apart from this one body.
+ */
 public coredump_getkerinfo ()
 {
-    Symbol s;
-
-    s = lookup(identname("Sysmap", true));
-    if (s == nil) {
-	panic("can't find 'Sysmap'");
-    }
-    sbr = (struct pte *) (s->symvalue.offset);
-    s = lookup(identname("Syssize", true));
-    if (s == nil) {
-	panic("can't find 'Syssize'");
-    }
-    slr = (integer) (s->symvalue.offset);
-    printf("sbr %lx slr %lx\n", sbr, slr);
-    s = lookup(identname("masterpaddr", true));
-    if (s == nil) {
-	panic("can't find 'masterpaddr'");
-    }
-    fseek(
-	corefile,
-	datamap.seekaddr + s->symvalue.offset&0x7fffffff - datamap.begin,
-	0
-    );
-    get(corefile, masterpcbb);
-    masterpcbb = (masterpcbb&PG_PFNUM)*NBPG;
-    getpcb();
+    error("this machine keeps no kernel information in a core file");
 }
 
 /*

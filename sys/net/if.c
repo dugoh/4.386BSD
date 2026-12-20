@@ -31,6 +31,7 @@
 
 #include "if.h"
 #include "af.h"
+#include "callout.h"		/* calltodo, for the watchdog test */
 
 #include "ether.h"
 
@@ -224,6 +225,100 @@ if_slowtimo()
 			(*ifp->if_watchdog)(ifp->if_unit);
 	}
 	timeout(if_slowtimo, (caddr_t)0, hz / IFNET_SLOWHZ);
+}
+
+/*
+ * The interface watchdog, tested rather than merely armed.
+ *
+ *	ifinit() ends by arming if_slowtimo() on the callout queue, and that
+ *	one line is the whole of what MISCTODO used to record as missing.  It
+ *	was missing for a reason worth keeping: the kernel's own callout
+ *	section asserts things about the queue, and arming a timer before it
+ *	runs breaks those assertions.  domaininit() has the same problem with
+ *	pffasttimo(), and the answer there was not to weaken the check but to
+ *	move the call -- "last, not merely late", because nothing below that
+ *	point inspects the callout table.  ifinit() goes in the same place,
+ *	for the same reason.
+ *
+ *	Arming it is only half a promise.  The other half is that a due
+ *	if_timer reaches the interface's own watchdog routine, and the two
+ *	functions below are what a boot check can ask about:
+ *
+ *	  if_watchdog_armed()		is if_slowtimo on the pending queue?
+ *	  if_watchdog_test()		does a due timer call the watchdog, and
+ *					does if_slowtimo re-arm itself?
+ *
+ *	The probe goes on lo0.  It is always attached, and nothing in this
+ *	tree sets if_timer at all -- the field is read here and nowhere
+ *	else -- so borrowing it briefly disturbs nobody.  It is put back.
+ */
+int	ifwd_fired;
+
+/*
+ *	ifunit() is defined further down this file, and calling it from above
+ *	would make it an implicit-int function -- the pointer would come back
+ *	as an int and be implicitly converted back, which happens to work on
+ *	this machine and is exactly the kind of accident this port has stopped
+ *	tolerating.  Declared here, once.
+ */
+extern struct ifnet *ifunit();
+extern untimeout();
+
+static void
+ifwd_probe(unit)
+	int unit;
+{
+	unit = unit;
+	ifwd_fired++;
+}
+
+if_watchdog_armed()
+{
+	register struct callout *q;
+
+	for (q = &calltodo; q->c_next; q = q->c_next)
+		if (q->c_next->c_func == if_slowtimo)
+			return (1);
+	return (0);
+}
+
+if_watchdog_test()
+{
+	register struct ifnet *ifp;
+	int otimer, r;
+	int (*owd)();
+
+	ifp = ifunit("lo0");
+	if (ifp == NULL)
+		return (0);
+
+	/*
+	 *	Remove the call ifinit() armed, so the direct call below
+	 *	leaves exactly one on the queue rather than two.  if_slowtimo
+	 *	re-arms itself on the way out, which is what makes that true.
+	 */
+	untimeout(if_slowtimo, (caddr_t)0);
+
+	otimer = ifp->if_timer;
+	owd = ifp->if_watchdog;
+	ifwd_fired = 0;
+	ifp->if_timer = 1;		/* one tick: the next call expires it */
+	ifp->if_watchdog = ifwd_probe;
+
+	if_slowtimo();
+
+	r = (ifwd_fired == 1);
+
+	ifp->if_timer = otimer;
+	ifp->if_watchdog = owd;
+
+	/*
+	 *	And it must have re-armed, or the watchdog would run once and
+	 *	never again -- a timer that works exactly after a fashion.
+	 */
+	if (!if_watchdog_armed())
+		r = 0;
+	return (r);
 }
 
 /*

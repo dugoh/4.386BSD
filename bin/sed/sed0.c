@@ -45,6 +45,33 @@ char	*argv[];
 	spend = linebuf;
 	hspend = holdsp;
 	fcode[0] = stdout;
+	/*
+	 *	fname[0] IS STDOUT AND HAS NO NAME -- but it still needs one.
+	 *
+	 *	fcode[0] is stdout, so real `w' files start at index 1 and
+	 *	nfiles starts at 1.  The de-duplication loop
+	 *
+	 *		for(i = nfiles - 1; i >= 0; i--)
+	 *			if(cmp(fname[nfiles], fname[i]) == 0)
+	 *
+	 *	walks down to i == 0, so it compares against fname[0] -- which
+	 *	was never assigned and is NULL.
+	 *
+	 *	ON A VAX THAT DOES NOT CRASH.  Address 0 is mapped there, so
+	 *	cmp reads the interrupt vector, gets a mismatch, and the loop
+	 *	carries on.  This port unmaps page 0, as a real i386 system
+	 *	does, so the same read is a fault:
+	 *
+	 *		address 0, pid 1338 (sed) killed
+	 *		lorder: 1338 Memory fault - core dumped
+	 *
+	 *	The empty string is the right value: no real filename is
+	 *	empty, so the comparison can never match, which is what index
+	 *	0 means.  It is also what makes lorder work, and lorder is how
+	 *	libc.a is archived -- it pipes nm through a script with TWO w
+	 *	commands, which is the only way to reach this code.
+	 */
+	fname[0] = "";
 	nfiles = 1;
 
 	if(eargc == 1)

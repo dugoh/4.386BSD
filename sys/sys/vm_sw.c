@@ -1,4 +1,14 @@
 /*
+ * vm_sw.c -- 4.3BSD's file, verbatim.
+ *
+ *	The swap-out side of the swapper.  Not machine-dependent -- measured:
+ *	it compiles for i386 with the kernel's own flags -- but the port's
+ *	swapper is `vm_swp.c' and `conf/files' never named this file, so the
+ *	i386 kernel does not build it.  A VAX kernel does, because the
+ *	release lists it `standard'.
+ */
+
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.

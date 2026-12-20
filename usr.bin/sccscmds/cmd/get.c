@@ -408,6 +408,13 @@ idsetup(pkt)
 register struct packet *pkt;
 {
 	extern long Timenow;
+	/*
+	 *	PORT: Sflags is declared extern in get(), getser() and the
+	 *	one other function that uses it; idsetup() uses it too, which
+	 *	the VAX compiler let through as an implicit extern and this
+	 *	port's pcc does not.
+	 */
+	extern char *Sflags[];
 	register int n;
 	register char *p;
 

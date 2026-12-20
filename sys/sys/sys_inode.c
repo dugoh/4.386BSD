@@ -64,6 +64,29 @@ rdwri(rw, ip, base, len, offset, segflg, aresid)
 	struct iovec aiov;
 	int error;
 
+	/*
+	 *	Clear the scratch error field first.
+	 *
+	 *	rwip() tests `u.u_error' after calling bmap(), and bmap() only
+	 *	SETS it on failure -- it never clears it.  So that test is
+	 *	only meaningful if the field arrived clear, which is true for
+	 *	a syscall (the syscall dispatcher clears it) and false for
+	 *	every other caller: exec_load(), xfill(), and now a page
+	 *	fault filling in a text page.
+	 *
+	 *	Measured, and it cost a while: with the fault path calling
+	 *	this, mount's second text page failed to read with
+	 *
+	 *	    DBG trp: off 1020 len 4096 err 9 resid 4096
+	 *
+	 *	-- EBADF, on a perfectly good inode, with resid equal to the
+	 *	whole request, because u.u_error still held EBADF from
+	 *	something the process had done before it faulted.  The read
+	 *	never started.  Curing it here rather than at each caller is
+	 *	what makes the non-syscall paths safe at all.
+	 */
+	u.u_error = 0;
+
 	auio.uio_iov = &aiov;
 	auio.uio_iovcnt = 1;
 	aiov.iov_base = base;
@@ -89,6 +112,7 @@ rwip(ip, uio, rw)
 	register struct buf *bp;
 	struct fs *fs;
 	daddr_t lbn, bn;
+	long psize;
 	register int n, on, type;
 	int size;
 	long bsize;
@@ -107,9 +131,21 @@ rwip(ip, uio, rw)
 		ip->i_flag |= IACC;
 	type = ip->i_mode&IFMT;
 	if (type == IFCHR) {
-		if (rw == UIO_READ)
+		/*
+		 * A device entry that is not written is a null pointer in
+		 * cdevsw[], and calling it is a jump to address zero -- which
+		 * is what read("/dev/console") did before the console had a
+		 * read routine, and what any other half-written driver would
+		 * do.  Refusing with ENXIO puts the failure where the caller
+		 * can see it instead of in the trap handler.
+		 */
+		if (rw == UIO_READ) {
+			if (cdevsw[major(dev)].d_read == 0)
+				return (ENXIO);
 			error = (*cdevsw[major(dev)].d_read)(dev, uio);
-		else {
+		} else {
+			if (cdevsw[major(dev)].d_write == 0)
+				return (ENXIO);
 			ip->i_flag |= IUPD|ICHG;
 			error = (*cdevsw[major(dev)].d_write)(dev, uio);
 		}
@@ -123,14 +159,21 @@ rwip(ip, uio, rw)
 		psignal(u.u_procp, SIGXFSZ);
 		return (EFBIG);
 	}
+	psize = 0;			/* the partition's size, if known */
 	if (type != IFBLK) {
 		dev = ip->i_dev;
 		fs = ip->i_fs;
 		bsize = fs->fs_bsize;
 	} else {
 		bsize = BLKDEV_IOSIZE;
+		/*
+		 *	The partition's size, when the driver will say, so that
+		 *	read-ahead can be kept inside it.  See the breada()
+		 *	call below for what happens without it.
+		 */
 		if ((*bdevsw[major(dev)].d_ioctl)(dev, DIOCGPART,
 		    (caddr_t)&dpart, FREAD) == 0) {
+			psize = dpart.part->p_size;
 			if (dpart.part->p_fstype == FS_BSDFFS &&
 			    dpart.part->p_frag != 0 && dpart.part->p_fsize != 0)
 				bsize =
@@ -168,9 +211,24 @@ rwip(ip, uio, rw)
 			if ((long)bn<0) {
 				bp = geteblk(size);
 				clrbuf(bp);
-			} else if (ip->i_lastr + 1 == lbn)
+			} else if (ip->i_lastr + 1 == lbn &&
+			    (psize == 0 || rablock + rasize / DEV_BSIZE <= psize))
 				bp = breada(dev, bn, size, rablock, rasize);
 			else
+				/*
+				 *	NO READ-AHEAD PAST THE END OF THE
+				 *	PARTITION.  breada() reads the next block
+				 *	as well, and at the last block of a
+				 *	partition that is a transfer outside it
+				 *	-- which the disk refuses.  The refusal
+				 *	was silent (the read the caller wanted
+				 *	had already been delivered) but it left
+				 *	the drive's error bit set, and every
+				 *	later transfer on that drive failed
+				 *	before it was issued.  Measured: a 64MB
+				 *	core written, then four bytes that could
+				 *	not be read.
+				 */
 				bp = bread(dev, bn, size);
 			ip->i_lastr = lbn;
 		} else {
@@ -223,6 +281,7 @@ ino_ioctl(fp, com, data)
 	register struct inode *ip = ((struct inode *)fp->f_data);
 	register int fmt = ip->i_mode & IFMT;
 	dev_t dev;
+	label_t lq;
 
 	switch (fmt) {
 
@@ -243,18 +302,33 @@ ino_ioctl(fp, com, data)
 	case IFBLK:
 		dev = ip->i_rdev;
 		u.u_r.r_val1 = 0;
+		lq = u.u_qsave;
 		if (setjmp(&u.u_qsave)) {
+			u.u_qsave = lq;
 			if ((u.u_sigintr & sigmask(u.u_procp->p_cursig)) != 0)
 				return(EINTR);
 			u.u_eosys = RESTARTSYS;
 			return (0);
 		}
-		if (fmt == IFCHR)
+		u.u_qsave = lq;
+		/*
+		 * A device with no ioctl is not a terminal and says so, the
+		 * way 4.3BSD's ENOTTY does -- rather than jumping to zero.
+		 */
+		if (fmt == IFCHR) {
+			if (major(dev) >= nchrdev ||
+			    cdevsw[major(dev)].d_ioctl == 0)
+				return (ENOTTY);
 			return ((*cdevsw[major(dev)].d_ioctl)(dev, com, data,
 			    fp->f_flag));
-		if (fmt == IFBLK)
+		}
+		if (fmt == IFBLK) {
+			if (major(dev) >= nblkdev ||
+			    bdevsw[major(dev)].d_ioctl == 0)
+				return (ENOTTY);
 			return ((*bdevsw[major(dev)].d_ioctl)(dev, com, data,
 			    fp->f_flag));
+		}
 	}
 	/* NOTREACHED */
 }
@@ -358,6 +432,7 @@ closei(dev, mode, flag)
 	struct inode *ip;
 	int error = 0;
 	register int (*cfunc)();
+	label_t lq;
 
 	switch (mode) {
 
@@ -405,11 +480,13 @@ closei(dev, mode, flag)
 		bflush(dev);
 		binval(dev);
 	}
+	lq = u.u_qsave;
 	if (setjmp(&u.u_qsave)) {			/* XXX */
 		/*
 		 * If device close routine is interrupted,
 		 * must return so closef can clean up.
 		 */
+		u.u_qsave = lq;
 		error = u.u_error;			/* XXX */
 		u.u_error = 0;
 		if (error == 0)
@@ -435,17 +512,21 @@ ino_lock(fp, cmd)
 	register struct file *fp;
 	int cmd;
 {
+	label_t lq;
 	register int priority = PLOCK;
 	register struct inode *ip = (struct inode *)fp->f_data;
 
 	if ((cmd & LOCK_EX) == 0)
 		priority += 4;
+	lq = u.u_qsave;
 	if (setjmp(&u.u_qsave)) {
+		u.u_qsave = lq;
 		if ((u.u_sigintr & sigmask(u.u_procp->p_cursig)) != 0)
 			return(EINTR);
 		u.u_eosys = RESTARTSYS;
 		return (0);
 	}
+	u.u_qsave = lq;
 	/*
 	 * If there's a exclusive lock currently applied
 	 * to the file, then we've gotta wait for the
@@ -550,12 +631,12 @@ openi(ip, mode)
 	switch (ip->i_mode&IFMT) {
 
 	case IFCHR:
-		if ((u_int)maj >= nchrdev)
+		if ((u_int)maj >= nchrdev || cdevsw[maj].d_open == 0)
 			return (ENXIO);
 		return ((*cdevsw[maj].d_open)(dev, mode, S_IFCHR));
 
 	case IFBLK:
-		if ((u_int)maj >= nblkdev)
+		if ((u_int)maj >= nblkdev || bdevsw[maj].d_open == 0)
 			return (ENXIO);
 		return ((*bdevsw[maj].d_open)(dev, mode, S_IFBLK));
 	}

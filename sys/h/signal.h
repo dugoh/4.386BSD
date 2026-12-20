@@ -79,14 +79,46 @@ struct	sigstack {
  * to the handler to allow it to properly restore state if
  * a non-standard exit is performed.
  */
+/*
+ * The context a signal handler was entered over.
+ *
+ * This structure is MACHINE-DEPENDENT, and 4.3BSD writes out the VAX's form
+ * because the VAX is what it shipped.  The port replaced those fields with
+ * i386 ones WITHOUT A GUARD, which is wrong in one specific way: vax/machdep.c
+ * writes sc_sp, sc_fp, sc_ap, sc_pc and sc_ps (machdep.c:397-401) and
+ * sigreturn reads them back, so an unguarded replacement deletes the fields
+ * the other machine's kernel is built around.  Both forms are kept here,
+ * selected the way every other machine-dependent part of the tree is
+ * selected: on the symbol config(8) puts on the command line
+ * (Makefile.<machine>: IDENT=-D<machine>).
+ *
+ * The i386 form IS the handler's frame, in the frame's own order -- a dense
+ * register block in pusha order plus eip, eflags and esp (kern_sig.c's SIGF_
+ * table) -- so a pointer to this structure can be handed to a handler as its
+ * third argument and read directly.  sc_onstack and sc_mask come first in
+ * both forms because 4.3BSD puts them first and sigreturn() wants them.
+ */
 struct	sigcontext {
-	int	sc_onstack;		/* sigstack state to restore */
-	int	sc_mask;		/* signal mask to restore */
+	int	sc_onstack;	/* sigstack state to restore */
+	int	sc_mask;	/* signal mask to restore */
+#if defined(vax) || defined(tahoe)
 	int	sc_sp;			/* sp to restore */
 	int	sc_fp;			/* fp to restore */
 	int	sc_ap;			/* ap to restore */
 	int	sc_pc;			/* pc to restore */
 	int	sc_ps;			/* psl to restore */
+#else
+	int	sc_edi;
+	int	sc_esi;
+	int	sc_ebp;
+	int	sc_ebx;
+	int	sc_edx;
+	int	sc_ecx;
+	int	sc_eax;
+	int	sc_eip;		/* program counter to resume at */
+	int	sc_eflags;	/* the flags word to resume with */
+	int	sc_esp;		/* stack pointer to resume on */
+#endif
 };
 
 #define	BADSIG		(int (*)())-1
@@ -104,3 +136,21 @@ struct	sigcontext {
  * sigblock().
  */
 #define sigmask(m)	(1 << ((m)-1))
+
+/*
+ * The signals whose default action is to STOP a process, as a mask.
+ *
+ *   4.3BSD's, and it exists for two jobs that look unrelated and are not:
+ *
+ *	A SIGCONT delivered to a stopped process clears these bits before it
+ *	resumes it, so a stop signal that was queued while the process was
+ *	already stopping does not stop it again the instant it runs.
+ *
+ *	A stop signal delivered to a running process clears SIGCONT, so a
+ *	continue that is still pending does not cancel a stop that has not
+ *	been acted on yet.  Without both, `kill -STOP; kill -CONT' leaves
+ *	the process in whichever state was set last rather than in a
+ *	defined one.
+ */
+#define	stopsigmask	(sigmask(SIGSTOP)|sigmask(SIGTSTP)|sigmask(SIGTTIN)| \
+			 sigmask(SIGTTOU))

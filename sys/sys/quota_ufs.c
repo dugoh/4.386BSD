@@ -1,4 +1,19 @@
 /*
+ *	4.3BSD's quota_ufs.c, unmodified.
+ *
+ *	Nothing in this file is port work and that is the point: this port's
+ *	UFS is upstream's, so every allocation and free already calls chkdq()
+ *	inside "#ifdef QUOTA", and the quota machinery these four files
+ *	provide is what that code was waiting for.  The only thing the port
+ *	adds is the option in KX386 and the two sysent rows.
+ *
+ *	What was checked before trusting that: all four compile against this
+ *	port's headers with -DQUOTA and no edits, and every symbol they reach
+ *	for (getfsx, discquota, mount[], NMOUNT, LOSTDQUOT, MAX_DQ_WARN) is
+ *	already present.  If any of those had been missing, this would be a
+ *	port rather than a copy, and the header would say so.
+ */
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.
  *

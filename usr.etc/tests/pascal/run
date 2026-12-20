@@ -1,0 +1,107 @@
+#!/bin/sh
+#
+# ptst/run -- Berkeley Pascal's tstpx suite on the i386 port.
+#
+# Runs as /ptst.run, exec'd from /etc/init (pascaltestinit).  The medium's
+# /usr/ucb/pi, /usr/ucb/px, /usr/lib/px_header, /usr/lib/pi3.1strings and
+# /usr/lib/libpc.a are the installed paths, so a pass here is a pass of the
+# installed translator and interpreter -- not of a hand-linked copy.
+#
+# THE SUITE is /ptst.tar: the release's
+# 4.3BSD-Quasijarus/ucb/pascal/tstpx/{src,in,out} plus the pi/unixio.i
+# include that piextn.p names.  pi opens #include files relative to the
+# current directory, so every run happens in a directory holding a copy.
+#
+# WHAT IS COMPARED:
+#   Each program is translated by pi; obj is executed directly (the
+#   installed px_header -> /usr/ucb/px path).  Output is compared with the
+#   release's out/<name>.out (or .ou where the release ships that suffix),
+#   after normalizing the one unstable field: the seconds in the
+#   "N statements executed in T.TT seconds cpu time." line.  N is kept.
+#
+# RESULT LINES, one per test:
+#   PT-OK name       output matches
+#   PT-DIFF name     output differs; diff shown after it
+#   PT-COMPILE name  pi produced no obj; pi's output shown
+#   PT-NOEXP name    no expected output in the suite
+# and the last line:
+#   PT-DONE <ok> <diff> <compile> <noexp>
+#
+# The gate names the tests that are expected to differ (wallclock, random
+# seed, temp-file digits, %X case); this script only reports.
+#
+# NO SHELL FUNCTIONS: 4.3BSD's sh has none (the first version defined
+# runit() and stopped at the '(' with a syntax error).  One loop, with
+# the input-file cases selected by name.
+#
+PATH=/etc:/bin:/usr/ucb:/usr/bin
+export PATH
+PT=/tmp/pt
+rm -rf $PT
+mkdir $PT || { echo PT-NO-TMP; echo "PT-DONE 0 0 0 0"; exit 1; }
+cd $PT || exit 1
+tar xf /ptst.tar || { echo PT-TAR-FAIL; echo "PT-DONE 0 0 0 0"; exit 1; }
+
+nok=0
+ndiff=0
+ncomp=0
+nnoexp=0
+
+for runt in \
+	align ancestor ancestor2 backtracerr bench binrdwt clock cutter \
+	eightqueens fay ffunc fnested form fproc funcs gencard gordon \
+	hamachi math nonlocgoto numericio palindromes permute piextn \
+	powersoftwo primes pvs1 pvs2 pvs3 quicksort random real realout \
+	reset scaltst sequin setret shoemake sort strngs \
+	t01 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14 t15 \
+	t17 t18 t19 t6.6.3.1-5 t6.6.3.4-2 testeoln testio transpose wnj \
+	basic cfor cntchars expotst hanoi hugereal index insan nmaze \
+	pcerror peter pretty procs rdpal rdwt setest size t16; do
+
+	usein=noin
+	case $runt in
+	basic|cfor|cntchars|expotst|hanoi|hugereal|index|insan|nmaze|\
+	pcerror|peter|pretty|procs|rdpal|rdwt|setest|size|t16)
+		usein=in ;;
+	esac
+
+	rm -rf /tmp/ptrun
+	mkdir /tmp/ptrun
+	cd /tmp/ptrun
+	cp $PT/unixio.i unixio.i
+	/usr/ucb/pi $PT/src/$runt.p > pi.log 2>&1
+	if [ ! -f obj ]; then
+		echo "PT-COMPILE $runt"
+		sed -n '1,4p' pi.log
+		ncomp=`expr $ncomp + 1`
+		cd $PT
+		continue
+	fi
+	chmod 755 obj
+	if [ "$usein" = in ]; then
+		./obj < $PT/in/$runt.in > out 2>&1
+	else
+		./obj > out 2>&1
+	fi
+	exp=$PT/out/$runt.out
+	[ -f "$exp" ] || exp=$PT/out/$runt.ou
+	if [ ! -f "$exp" ]; then
+		echo "PT-NOEXP $runt"
+		nnoexp=`expr $nnoexp + 1`
+		cd $PT
+		continue
+	fi
+	sed -e 's/ in [0-9][0-9]*\.[0-9][0-9]* seconds cpu time/ in T seconds cpu time/' < $exp > exp.n
+	sed -e 's/ in [0-9][0-9]*\.[0-9][0-9]* seconds cpu time/ in T seconds cpu time/' < out > out.n
+	if cmp -s exp.n out.n; then
+		echo "PT-OK $runt"
+		nok=`expr $nok + 1`
+	else
+		echo "PT-DIFF $runt"
+		ndiff=`expr $ndiff + 1`
+		diff exp.n out.n 2>&1 | sed -n '1,6p'
+	fi
+	cd $PT
+done
+
+echo "PT-DONE $nok $ndiff $ncomp $nnoexp"

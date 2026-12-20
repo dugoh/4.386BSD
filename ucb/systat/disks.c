@@ -102,6 +102,27 @@ dkcmd(cmd, args)
 #define steal(where, var) \
 	lseek(kmem, where, L_SET); read(kmem, &var, sizeof var);
 
+#ifdef i386
+/*
+ *	PORT: there is no controller table to read names out of here.
+ *
+ *	The VAX, sun and tahoe versions walk mba/uba/vba driver structures
+ *	in kernel memory to learn what each drive is called.  This machine
+ *	has bdevsw (wd at major 0, fd at 1) and no such structures, and
+ *	`dk_ndrive' itself is not defined in this kernel -- dkinit() stops
+ *	at "dk_ndrive undefined in kernel" before ever reaching here.
+ *
+ *	What this must do is return true so the caller's arrays are not
+ *	freed; the names it has already assigned ("dk0", "dk1", ...) are
+ *	what the display prints.  Named honestly rather than pretending to
+ *	walk a VAX controller.
+ */
+read_names()
+{
+	return (1);
+}
+#endif
+
 #ifdef vax
 #include <vaxuba/ubavar.h>
 #include <vaxmba/mbavar.h>

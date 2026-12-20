@@ -1,0 +1,59 @@
+#
+# remote -- tip's host description file.
+#
+# 4.3BSD's sys/vaxdist/remote, with this machine's lines instead of the
+# VAX's.  The release names /dev/tty19, /dev/tty18 and /dev/ttyh8 -- Ventel
+# dialers and terminal multiplexors on a VAX -- and none of those exist here.
+# What this machine has is com1 at 0x2f8, which is /dev/tty01.
+#
+# The format is the release's and is unchanged: a name, attributes separated
+# by ':', each attribute a two-letter capability and a value.  tip reads it
+# with remcap.c, which is 4.3BSD's.
+#
+#	dv	device to use for the tty
+#	el	EOL marks (default is NULL)
+#	du	make a call flag (dial up)
+#	pn	phone number
+#	at	ACU type
+#	ie	input EOF marks	(default is NULL)
+#	oe	output EOF string (default is NULL)
+#	cu	call unit (default is dv)
+#	br	baud rate (defaults to 300)
+#	fs	frame size (default is BUFSIZ)
+#	tc	to continue a capability
+#
+
+#
+# The serial line itself, at the speed com_setup() programs.
+#
+# There is no dialer: nothing is wired to the far end of COM2 on this
+# machine, so `tip tty01' connects to an empty line.  That is the honest
+# description of the hardware -- a serial port with a terminal ready to be
+# plugged into it.
+#
+tty01|com1|the second serial line:\
+	:dv=/dev/tty01:br#9600:
+
+#
+# The same line at other speeds.  tip's "br" and the driver's divisor have
+# to agree before the line carries anything, and com.c programs 9600 at
+# probe time, so these exist to make the mismatch visible rather than to
+# work: a connection at another rate needs com_setup() to program it.
+#
+tty01-1200|the second serial line at 1200:\
+	:dv=/dev/tty01:br#1200:
+tty01-300|the second serial line at 300:\
+	:dv=/dev/tty01:br#300:
+
+#
+# The console, which is also a tty now.  Connecting to it from itself is
+# legal and useless; it is here because it is the one other tty that exists.
+#
+console|the system console:\
+	:dv=/dev/console:br#9600:
+
+#
+# SLIP.  tip over a line already carrying SLIP is meaningless -- the
+# discipline owns the tty -- but naming it makes `tip tty01' fail with a
+# clear message instead of opening a line that something else is using.
+#

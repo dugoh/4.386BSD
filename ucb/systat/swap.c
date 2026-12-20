@@ -269,6 +269,21 @@ char	*devnames[] =
 #ifdef tahoe
 char	*devnames[] = { "ud", "vd", "xp", "cy", "sw" };
 #endif
+#ifdef i386
+/*
+ *	PORT: this machine's block devices, by major number.
+ *
+ *	The release's lists are the VAX's and the Tahoe's; the table is
+ *	indexed by major(sw_dev), so it has to be THIS machine's bdevsw or
+ *	the swap display names the wrong controller.  i386/conf.c's
+ *	bdevsw is wd (0) then fd (1), and there is no third entry.
+ *
+ *	There is also no swap area on this port, so the display has nothing
+ *	to draw -- but the array must exist for the code to compile, and
+ *	naming the right devices is cheaper than a special case.
+ */
+char	*devnames[] = { "wd", "fd" };
+#endif
 
 labelswap()
 {

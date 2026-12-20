@@ -20,9 +20,9 @@ CFLAGS=	-O
 LIBC=	/lib/libc.a
 LIBS=	-ll
 SRCS=	y.tab.c main.c lex.yy.c mkioconf.c mkmakefile.c \
-	mkglue.c mkheaders.c mkswapconf.c
+	mki386.c mkglue.c mkheaders.c mkswapconf.c
 OBJS=	y.tab.o main.o lex.yy.o mkioconf.o mkmakefile.o \
-	mkglue.o mkheaders.o mkswapconf.o
+	mki386.o mkglue.o mkheaders.o mkswapconf.o
 
 all: config
 
@@ -67,6 +67,8 @@ lex.yy.o: lex.yy.c /usr/include/stdio.h /usr/include/ctype.h y.tab.h config.h
 lex.yy.o: /usr/include/sys/types.h
 mkioconf.o: mkioconf.c /usr/include/stdio.h y.tab.h config.h
 mkioconf.o: /usr/include/sys/types.h
+mki386.o: mki386.c /usr/include/stdio.h y.tab.h config.h
+mki386.o: /usr/include/ctype.h /usr/include/sys/types.h
 mkmakefile.o: mkmakefile.c /usr/include/stdio.h /usr/include/ctype.h y.tab.h
 mkmakefile.o: config.h /usr/include/sys/types.h
 mkglue.o: mkglue.c /usr/include/stdio.h config.h /usr/include/sys/types.h

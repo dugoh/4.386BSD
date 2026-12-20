@@ -1,0 +1,32 @@
+#
+# The terminal lines init starts a getty on, one per line.
+#
+#	name	getty			type		status
+#
+# The getty field is the PROGRAM AND ITS ARGUMENTS, in quotes; init splits it
+# on spaces and runs it with the line name appended (init's execit), so
+# "/etc/getty Console-1200" plus the line `console' becomes
+# execve("/etc/getty", { "-", "Console-1200", "console" }, env).
+#
+# `on' is what starts it.  A line without a status field is OFF: getttyent
+# returns ty_status 0 and init's merge() skips it, so this file used to
+# describe a machine with no getty at all even though one was installed.
+#
+# `secure' allows root to log in on this line.  The console is in the machine
+# room, which is the assumption every 4.3BSD distribution makes.
+#
+# It used to say `console none window="/usr/bin/console"', which was wrong
+# three ways: no status meant OFF, `none' is upstream's spelling for a line
+# whose login is done by something else (rlogind), and the window program is
+# for an X terminal this machine does not have.
+#
+console	"/etc/getty Console-1200"	unknown	on secure
+
+#
+# The pseudo-terminals are NOT listed.
+#
+# Upstream's ttys has 32 `ttypN none network' lines to reserve the pty devices
+# for rlogind and telnetd.  Neither exists on this machine yet, and a line with
+# the getty program `none' would have init exec a program by that name.  They
+# go in with rlogind, not before.
+#

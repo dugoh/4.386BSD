@@ -1,4 +1,132 @@
 /*
+ * vm_mem.c -- 4.3BSD's text, and this machine's.
+ *
+ *	usr/src is one source tree for two machines, so a file they need
+ *	differently holds BOTH, and the machine chooses.  That is not an
+ *	invention: 4.3BSD does it in this very directory -- subr_xxx.c wraps
+ *	its whole body in `#if !defined(vax) && !defined(tahoe)'.
+ *
+ *	The #else branch is the release's file VERBATIM, so a VAX build
+ *	compiles exactly what Berkeley shipped.  Measured for vm_mem.c: the
+ *	object is byte-identical to compiling the release's file on its own
+ *	(ROADMAP 3.8).
+ *
+ *	The #if branch is this port's, unchanged from what the i386 kernel
+ *	compiled before this file grew a second half -- which is why the
+ *	i386 build is unaffected by the change.
+ */
+
+#if defined(i386)
+
+/*
+ * Copyright (c) 1982, 1986 Regents of the University of California.
+ * All rights reserved.  The Berkeley software License Agreement
+ * specifies the terms and conditions for redistribution.
+ *
+ *	@(#)vm_mem.c	7.7 (Berkeley) 8/23/87
+ */
+
+/*
+ * TEMPORARY MINIATURE -- vm_mem.c provides munhash() and mpurge() only.
+ *
+ * 4.3BSD's sys/sys/vm_mem.c is the core-map allocator: the per-page
+ * descriptors, the mhash/munhash hash of (device, block) to page, the free
+ * list, and page stealing.
+ *
+ *	THIS KERNEL HAS VIRTUAL MEMORY -- demand paging, copy-on-write, swap,
+ *	a clock hand; see i386/pmap.c.  What it does not have is upstream's
+ *	CORE MAP as a data structure: pmap.c keeps its frame bookkeeping in
+ *	its own arrays (pfree_ref, pmap_fr_type, pmap_fr_owner), and its free
+ *	list is a bitmap rather than a chain of cmap entries.  So none of
+ *	upstream's machinery here exists, and this is a different absence
+ *	from the one the old header described.
+ *
+ * munhash() is needed because freeing a block has to say "this block is no
+ * longer cached".  4.3BSD's itrunc() and blkfree() both call it:
+ *
+ *	munhash(ip->i_dev, bn + i * CLBYTES / DEV_BSIZE);
+ *
+ * With no page cache, no block is ever hashed, so there is never an entry to
+ * pull off a chain.  This is the absence of the operation rather than a stub
+ * of it, and the distinction matters: the callers' correctness does not
+ * depend on it doing anything, because the invariant it maintains -- "a
+ * freed block has no cached page" -- holds trivially when nothing is cached.
+ *
+ * To retire this file: port sys/sys/vm_mem.c whole, which is what gives the
+ * system a page cache in the first place.
+ */
+
+#include "param.h"
+#include "systm.h"
+#include "vm.h"
+#include "mount.h"
+
+munhash(dev, bn)
+	dev_t dev;
+	daddr_t bn;
+{
+
+	/*
+	 *	Nothing to do for a BLOCK, and that is still right: there is
+	 *	no page cache, so no page is hashed by block number.
+	 *
+	 *	But the event matters for a different cache.  Text pages
+	 *	initially read from a file ARE cached, keyed by (device,
+	 *	inode, page offset), so that every process running the same
+	 *	binary shares them.  Freeing a file's blocks must therefore
+	 *	invalidate that inode's cached text, or a rewritten binary
+	 *	execs its old image.
+	 *
+	 *	That purge cannot be done here: a block number does not say
+	 *	which inode it belonged to.  itrunc() knows, and it is
+	 *	itrunc() that calls pmap_textpurge() directly.  This
+	 *	function stays for its callers' sake and says what it does
+	 *	not do.
+	 */
+	(void)dev;
+	(void)bn;
+}
+
+/*
+ * mpurge -- discard the page mappings of one (device, block) range.
+ *
+ * 4.3BSD walks the core map and frees any page belonging to dev whose block
+ * falls inside the file being truncated, which is how an unmounted or
+ * truncated file stops having cached pages.  There is no core map here and
+ * no page cache, so no page can belong to anything and there is nothing to
+ * purge.
+ *
+ * Called from ufs_mount.c when the last reference to a mount goes away.
+ */
+mpurge(mdev)
+	int mdev;
+{
+	extern int pmap_textpurge();
+
+	/*
+	 *	Upstream walks the core map and frees every page belonging to
+	 *	the mount's device.  There is no core map here, but there IS a
+	 *	cache keyed by device -- the shared text table -- and an
+	 *	unmounted filesystem must not keep serving pages read from it.
+	 *	A later filesystem on the same device can reuse those inode
+	 *	numbers and offsets, and the stale pages would be exec'd as if
+	 *	they were the new file.
+	 *
+	 *	mdev is the MOUNT TABLE INDEX, which is what ufs_mount.c has in
+	 *	hand ("mpurge(mp - &mount[0])").  Upstream's signature is the
+	 *	same and for the same reason; the previous version of this
+	 *	function declared three arguments and used none of them, so the
+	 *	index arrived as `dev' and the device was never consulted at
+	 *	all.
+	 */
+	if (mdev < 0 || mdev >= NMOUNT || mount[mdev].m_dev == NODEV)
+		return;
+	pmap_textpurge(mount[mdev].m_dev, 0);
+}
+
+#else /* vax, tahoe -- 4.3BSD's file, verbatim */
+
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.
@@ -622,3 +750,5 @@ vsunlock(base, count, rw)
 			pte->pg_m = 1;
 	}
 }
+
+#endif /* i386 */

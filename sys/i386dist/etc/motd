@@ -1,0 +1,19 @@
+V386 4.3BSD (i386)
+
+Welcome to UNIX!
+
+This is 4.3BSD, running on an 80386.  The kernel is KX386: the 4.3BSD
+kernel with its machine-dependent half written for this processor.  The
+machine-independent code is the release's, and where the hardware forced
+a difference the file says which half is whose rather than quietly
+diverging.
+
+The disk entry for a 386-era drive is in /etc/disktab, and `disktab'
+lists the names.  A floppy has no label of its own, so newfs needs to be
+told its geometry from there.
+
+	V386 is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+^D at the console logs you out.

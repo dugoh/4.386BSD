@@ -23,6 +23,14 @@ LIBC=	/lib/libc.a
 # Programs that live in subdirectories, and have makefiles of their own.
 #
 # fp removed; it doesn't work
+#
+#	pascal is back in SUBDIR, but only the pieces this port can build:
+#	pi, px, px_header and pmerge, with libpc under usr.lib.  The parts
+#	that need the pcc inline pass (utilities/pc2 and the native compiler
+#	pc0) or the unported debugger pdx are not in the port's subdirectories.
+#	The parser ships pre-generated (src/y.tab.c/h) so pi needs neither
+#	eyacc nor ex, which the installed i386 medium does not carry.
+#
 SUBDIR=	Mail compress ctags dbx error ex ftp gprof grep indent man \
 	more msgs netstat pascal rdist sendbug systat talk telnet tftp \
 	tn3270 tset vgrind sysline window
@@ -252,8 +260,11 @@ vmstat: /usr/include/sys/vmmeter.h /usr/include/sys/vmsystm.h
 vmstat: /usr/include/sys/dkstat.h /usr/include/sys/buf.h /usr/include/sys/dir.h
 vmstat: /usr/include/sys/inode.h /usr/include/sys/namei.h
 vmstat: /usr/include/sys/uio.h /usr/include/sys/text.h
-vmstat: /usr/include/sys/malloc.h /usr/include/vaxuba/ubavar.h
-vmstat: /usr/include/vaxmba/mbavar.h
+vmstat: /usr/include/sys/malloc.h
+# 4.3BSD's list also names vaxuba/ubavar.h and vaxmba/mbavar.h; vmstat.c
+# includes those under #ifdef vax only, and an i386 /usr/include has no
+# vaxuba or vaxmba directory.  Listing them would stop make on a
+# prerequisite that does not exist rather than build vmstat.
 w: w.c /usr/include/sys/param.h /usr/include/sys/types.h /usr/include/signal.h
 w: /usr/include/machine/trap.h /usr/include/machine/machparam.h
 w: /usr/include/machine/endian.h /usr/include/nlist.h /usr/include/stdio.h

@@ -959,7 +959,32 @@ cbranch( p, true, false ) NODE *p; {
 					codgen( p->in.left, INAREG|INBREG );
 					}
 				codgen( p->in.left, FORCC );
-				cbgen( o, true, 'I' );
+				/*
+				 *	PORT: ccfp(), not o.
+				 *
+				 *	This is the fast path for `x < 0' and the
+				 *	like, and it calls cbgen() DIRECTLY --
+				 *	so the machine layer's remap of a
+				 *	floating comparison to an unsigned
+				 *	branch never ran for it.  `if (arg<0)'
+				 *	came out as `jge', which after
+				 *	fstsw+sahf tests the x87 BUSY bit and
+				 *	whatever OF the last integer
+				 *	instruction left.  In cvt() that
+				 *	skipped the negation, and the loop
+				 *	after it never terminated.
+				 *
+				 *	ccfp() is the machine layer's -- see
+				 *	its comment in macdefs.h.  It returns
+				 *	o unchanged unless an operand is
+				 *	floating.
+				 *
+				 *	Both passes compile this file (ccom as
+				 *	reader.c, f1 as freader.c with -DFORT),
+				 *	so this fixes the Fortran code generator
+				 *	with the C one.
+				 */
+				cbgen( ccfp( o, p ), true, 'I' );
 				break;
 
 			case UGE:

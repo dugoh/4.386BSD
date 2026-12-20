@@ -1,0 +1,7 @@
+This file exists so that usr/adm appears in the medium's etc.dist walk;
+the directory itself is created by tools/mkmedia.py and by /etc/get.
+
+tip(1) appends its connection log to /usr/adm/aculog when ACULOG is
+compiled in, which is what 4.3BSD's own Makefile does.  The log file is
+created by tip on first use, so nothing is shipped here -- only the
+directory has to exist.

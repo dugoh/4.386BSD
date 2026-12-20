@@ -604,8 +604,27 @@ fpe() {
 /*
  * Rewrite arguments in a function call.
  * Structure arguments are massaged, single
- * precision floating point constants are
- * cast to double (to eliminate convert code).
+ * precision floating point values are cast
+ * to double.
+ *
+ *	PORT: the cast used to apply to CONSTANTS ONLY, and that is not what
+ *	K&R C says.  Default argument promotion widens EVERY float argument
+ *	to double -- constants and variables alike -- because a K&R callee
+ *	declares its float parameters as double (pftn.c does exactly that:
+ *	`if( type == FLOAT ) type = DOUBLE;' for a PARAM).
+ *
+ *	With only `o == FCON' handled, `floor(*x)' passed FOUR bytes to a
+ *	function reading EIGHT: the table's FORARG row for a TFLOAT operand
+ *	emits `pushl $0 / pushl AR', FABRICATING the high half instead of
+ *	converting, so the callee saw {float bits, 0} -- exponent zero, a
+ *	denormal near 1e-315.  libF77's r_int is
+ *
+ *		float r_int(x) float *x; { return( (*x >= 0) ? floor(*x) : ... ); }
+ *
+ *	so `aint(38.2)' returned 0, which is FCVS fm097 checks 879-882.
+ *
+ *	p->in.type == FLOAT covers every expression of that type, and makety
+ *	is a no-op when the operand is already DOUBLE.
  */
 NODE *
 fixargs( p ) register NODE *p;  {
@@ -622,7 +641,7 @@ fixargs( p ) register NODE *p;  {
 		p->in.left = buildtree( UNARY AND, p->in.left, NIL );
 		p = clocal(p);
 		}
-	else if( o == FCON )
+	else if( o == FCON || p->in.type == FLOAT )
 		p = makety(p, DOUBLE, 0, 0);
 	return( p );
 	}

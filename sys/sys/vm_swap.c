@@ -1,4 +1,196 @@
 /*
+ * vm_swap.c -- 4.3BSD's text, and this machine's.
+ *
+ *	usr/src is one source tree for two machines, so a file they need
+ *	differently holds BOTH, and the machine chooses.  That is not an
+ *	invention: 4.3BSD does it in this very directory -- subr_xxx.c wraps
+ *	its whole body in `#if !defined(vax) && !defined(tahoe)'.
+ *
+ *	The #else branch is the release's file VERBATIM, so a VAX build
+ *	compiles exactly what Berkeley shipped.  Measured for vm_mem.c: the
+ *	object is byte-identical to compiling the release's file on its own
+ *	(ROADMAP 3.8).
+ *
+ *	The #if branch is this port's, unchanged from what the i386 kernel
+ *	compiled before this file grew a second half -- which is why the
+ *	i386 build is unaffected by the change.
+ */
+
+#if defined(i386)
+
+/*
+ * Copyright (c) 1982, 1986 Regents of the University of California.
+ * All rights reserved.  The Berkeley software License Agreement
+ * specifies the terms and conditions for redistribution.
+ *
+ *	@(#)vm_swap.c	7.3 (Berkeley) 12/16/87
+ */
+
+/*
+ * Swapping whole processes, in and out.
+ *
+ *	This is 4.3BSD's model, and it is a different thing from paging.  4.3BSD
+ *	has both: `vm_page.c' pages individual pages out of the working set as
+ *	they age, and this file moves an ENTIRE process -- data, stack, and the
+ *	text reference -- out when the machine is short and back when the process
+ *	deserves to run.  What the VAX does with `vsswap'/`swdspt' and the u
+ *	area's u_dmap/u_smap, this port does with the process's own page table:
+ *	a swapped-out page's entry holds its swap slot, so the table IS the map.
+ *
+ *	Scheduling policy is in vm_sched.c, as upstream's is; this file is the
+ *	mechanism, and the daemon decides who.
+ */
+
+#include "param.h"
+#include "systm.h"
+#include "dir.h"
+#include "user.h"
+#include "proc.h"
+#include "text.h"
+#include "vm.h"
+
+/*
+ * swapout -- move process p out of memory, keeping its whole address space on
+ * the swap area.
+ *
+ *	Returns 1 if the process is out, 0 if there was no swap space for it (in
+ *	which case nothing about it has changed except that some of its pages may
+ *	now be on swap with their entries marked -- which is still correct, just
+ *	not what was asked for).
+ *
+ *	The running process is never swapped out: its kernel stack is in use.
+ *	4.3BSD checks this with "p != u.u_procp" and panics otherwise; here the
+ *	caller is trusted to have checked, and the check is repeated because a
+ *	panic in this path would be a dead machine rather than a bug report.
+ */
+swapout(p)
+	register struct proc *p;
+{
+	extern int pmap_swapoutslot(), pmap_swappedcount();
+	extern struct user usave[];
+	register int n;
+
+	if (p == NULL || (p == u.u_procp && p->p_stat == SRUN))
+		return (0);
+
+	/*
+	 *	Text first: 4.3BSD detaches the text so that a process with
+	 *	nothing in core stops pinning a text segment.  Here that means
+	 *	dropping this process's reference, which pmap_swapoutslot()
+	 *	does as it walks the table.
+	 */
+	n = pmap_swapoutslot(p->p_ndx);
+	if (n < 0) {
+		/*
+		 *	Out of swap.  Whatever was written stays written and
+		 *	still named by its entry -- the process keeps working,
+		 *	just partly from disk.  That is the right degradation:
+		 *	upstream frees the text and swaps nothing and the
+		 *	process still runs.
+		 */
+		return (0);
+	}
+	p->p_flag &= ~SLOAD;
+	/*
+	 *	Save the resident set BEFORE zeroing it.  The two lines used to
+	 *	read `p_rssize = 0; p_swrss = p_rssize;', so p_swrss -- "the
+	 *	resident set size before last swap", which ps(1) prints -- was
+	 *	always zero for a swapped-out process.  Nothing in the kernel
+	 *	restores from it, which is why it went unnoticed; ps is the
+	 *	reader, and it was reporting a figure that could only ever be 0.
+	 */
+	p->p_swrss = p->p_rssize;
+	p->p_rssize = 0;
+	/*
+	 *	AND COUNT THE SWAP, in the swapped process's rusage.
+	 *
+	 *	4.3BSD charges ru_nswap in swapout() -- vm_swap.c:124,
+	 *	`utl->u_ru.ru_nswap++' -- and this port charged it nowhere, so
+	 *	getrusage(2) reported 0 for every process that was ever
+	 *	swapped.  The field existed and its only writer did not.
+	 *
+	 *	WHOSE u AREA.  A process that is not running has its u area in
+	 *	usave[] -- swtch() does `usave[old->p_ndx] = u' on the way out
+	 *	-- while the running one's is `u'.  swapout() refuses the
+	 *	running process only when it is SRUN, so a SLEEPING current
+	 *	process does get here, and for it usave[] holds a stale copy
+	 *	from its last switch-out.  Testing that would have charged the
+	 *	wrong process's counter and looked correct in a test that only
+	 *	ever swaps somebody else out.
+	 *
+	 *	It is charged AFTER the swap succeeded and after SLOAD is
+	 *	cleared, which is where upstream has it: a swapout that ran
+	 *	out of space returns above and is not a swap.
+	 */
+	if (p == u.u_procp)
+		u.u_ru.ru_nswap++;
+	else
+		usave[p->p_ndx].u_ru.ru_nswap++;
+	/*
+	 *	A swapped-out process that is not running and not sleeping on
+	 *	anything is a candidate to stay out; p_time is the scheduler's
+	 *	age counter and it restarts here, as upstream does.
+	 */
+	p->p_time = 0;
+	return (1);
+}
+
+/*
+ * swapin -- bring process p back into memory.
+ *
+ *	Returns 1 if it is in, 0 if there was no room.  On failure the pages
+ *	already read in stay read in and the rest stay on swap, so the next
+ *	attempt continues from where this one stopped.
+ */
+swapin(p)
+	register struct proc *p;
+{
+	extern int pmap_swapinslot(), pmap_swappedcount(), pmap_evictsome();
+	register int n;
+
+	if (p == NULL)
+		return (0);
+
+	n = pmap_swapinslot(p->p_ndx);
+	if (n < 0) {
+		/*
+		 *	Short of frames.  Try to make room by evicting somebody
+		 *	else's page -- the single-page daemon, which is cheaper
+		 *	than giving up on a process that has been waiting.
+		 */
+		if (!pmap_evictsome() || pmap_swapinslot(p->p_ndx) < 0)
+			return (0);
+	}
+	p->p_flag |= SLOAD;
+	p->p_time = 0;
+	return (1);
+}
+
+/*
+ * swappable -- may this process be swapped out?
+ *
+ *	4.3BSD's test, in this port's terms.  0 is never swapped: it is the
+ *	scheduler.  1 (init) is never swapped, because everything else is its
+ *	child and the machine would have nothing left that can fork.
+ */
+swappable(p)
+	register struct proc *p;
+{
+
+	if (p == NULL)
+		return (0);
+	if (p->p_pid <= 1)
+		return (0);
+	if (p->p_flag & (SSYS|SLOCK|SWTED|SKEEP))
+		return (0);
+	if (p->p_stat == SRUN && p == u.u_procp)
+		return (0);
+	return (1);
+}
+
+#else /* vax, tahoe -- 4.3BSD's file, verbatim */
+
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.
@@ -261,3 +453,5 @@ swpt(rdwri, p, doff, a, n)
 	(void) swap(p, p->p_swaddr + ctod(UPAGES) + ctod(doff),
 	    (caddr_t)&p->p_p0br[a * NPTEPG], n, rdwri, B_PAGET, swapdev, 0);
 }
+
+#endif /* i386 */

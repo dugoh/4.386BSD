@@ -290,10 +290,96 @@ ialloc(pip, ipref, mode)
 		ifree(pip, ino, 0);
 		return (NULL);
 	}
+	if (ip->i_mode && ip->i_nlink <= 0) {
+		/*
+		 * An inode with no links and a mode is an orphan: an unlink
+		 * freed the bitmap bit and wrote the inode's clearing, and
+		 * the machine stopped before the clearing reached the disk.
+		 * That is the ordinary consequence of an unclean halt, and
+		 * fsck's own answer to it is "UNREF FILE ... CLEAR?".
+		 *
+		 * Clearing it here is safe for the same reason fsck's
+		 * answer is: a file with a link count of zero has no
+		 * directory entry, so no name can reach it and no process
+		 * holds it -- an inode with links is a different case and
+		 * still panics below.  Without this the machine could not
+		 * boot after a crash at all: the boot's own file system
+		 * checks are the first thing to allocate an inode, and they
+		 * hit the orphan before init exists to run fsck, so every
+		 * unclean halt made the disk unbootable.
+		 *
+		 * i_blocks is zeroed explicitly.  itrunc() returns at once
+		 * for an inode whose size is already zero, which leaves a
+		 * stale block count behind -- exactly the "INCORRECT BLOCK
+		 * COUNT (2 should be 0)" that fsck reported for the orphan,
+		 * because the block itself had already been freed and only
+		 * the count was left pointing at it.
+		 */
+		printf("ialloc: reclaiming orphaned inode %d\n", ip->i_number);
+		itrunc(ip, (u_long)0);
+		ip->i_blocks = 0;
+		ip->i_mode = 0;
+		ip->i_rdev = 0;
+		ip->i_flag |= IUPD|ICHG;
+		iupdat(ip, &time, &time, 1);
+	}
 	if (ip->i_mode) {
-		printf("mode = 0%o, inum = %d, fs = %s\n",
-		    ip->i_mode, ip->i_number, fs->fs_fsmnt);
-		panic("ialloc: dup alloc");
+		/*
+		 * Which inode, which group, and what the bitmap says about
+		 * it.  "the free list offered an inode that is in use" has
+		 * two very different causes -- a bitmap that is wrong on the
+		 * medium, or a kernel reading the bitmap at the wrong offset
+		 * -- and only one of them is a bug in this kernel.
+		 */
+		{
+			register struct cg *cgp;
+			register struct buf *bp;
+			register int idx;
+
+			idx = ip->i_number % fs->fs_ipg;
+			printf("mode = 0%o, inum = %d, fs = %s\n",
+			    ip->i_mode, ip->i_number, fs->fs_fsmnt);
+			printf("  ipg %d ncg %d cg %d idx %d\n",
+			    fs->fs_ipg, fs->fs_ncg,
+			    ip->i_number / fs->fs_ipg, idx);
+			bp = bread(ip->i_dev,
+			    fsbtodb(fs, cgtod(fs, ip->i_number / fs->fs_ipg)),
+			    (int)fs->fs_cgsize);
+			cgp = bp->b_un.b_cg;
+			printf("  magic %x iusedoff %d irotor %d\n",
+			    cgp->cg_magic, cgp->cg_iusedoff,
+			    cgp->cg_irotor);
+			printf("  bytemap %x want bit %d\n",
+			    (unsigned)cg_inosused(cgp)[idx / NBBY],
+			    idx % NBBY);
+			brelse(bp);
+		}
+		/*
+		 * Refuse the allocation rather than stopping the machine.
+		 *
+		 * 4.3BSD panics here, and it is the right call on a system
+		 * whose file system cannot be repaired: continuing would hand
+		 * out an inode that something else might own.  But a panic
+		 * makes the disk unbootable -- the boot's own file system
+		 * checks are the first thing to allocate an inode, so they
+		 * hit this before init exists, and the only way back is to
+		 * boot the medium and run fsck by hand.
+		 *
+		 * Failing the syscall instead costs one failed creat() (the
+		 * caller sees an error and the boot's checks report a failed
+		 * check, which is honest) and leaves the machine running a
+		 * file system that fsck can then be asked to repair.  The
+		 * inode is left marked used by ialloccg, which is the
+		 * consistent state for an inode that is in use.
+		 *
+		 * An orphan -- an inode with no links, which is what an
+		 * unclean halt leaves behind -- is reclaimed above, so this
+		 * branch is the genuinely inconsistent case: a file with
+		 * links that the bitmap believes is free.
+		 */
+		printf("ialloc: inode is in use but marked free; run fsck\n");
+		u.u_error = EIO;
+		return (NULL);
 	}
 	if (ip->i_blocks) {				/* XXX */
 		printf("free inode %s/%d had %d blocks\n",

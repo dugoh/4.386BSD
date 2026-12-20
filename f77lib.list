@@ -1,0 +1,199 @@
+#
+# The members of libF77.a and libI77.a, as the release's own Makefiles define
+# them: one row per object the archive is built from.
+#
+#	<library>	<stem>
+#
+# This list exists because a glob over *.c is WRONG, and the wrongness was
+# invisible until a Fortran PROGRAM was linked and ran to completion printing
+# nothing at all.
+#
+# libF77/Usef.c DEFINES main().  It is not a library member: it is a build
+# tool, compiled by the Makefile to a PROGRAM which is then run as `Usef $*'
+# to choose per-file compiler flags -- a kuldge, in the file's own words, for
+# a C compiler that does not round a float return value.  A `$libdir/*.c'
+# loop compiled it, and `ar' put it in the archive AHEAD of main.c, so `ld'
+# found _main in Usef.o and never loaded main.c at all.  f77prog then ran
+# libF77's error-reporting stub -- which prints a usage message to stdout and
+# exits -- and the console showed exit 0 with no output.  Three earlier
+# stages had no reason to notice, because only a PROGRAM needs libF77's main.
+#
+# Two more kinds of file are not members for the same sort of reason:
+#
+#	mkindx.c, mkvers.c	build tools, like Usef.c: programs, not objects
+#	zabs.c			#ifdef tahoe only, so it compiles to nothing here
+#	libI77/libI66.c		not in libI77.a at all; the Makefile builds
+#				libI66.o as a separate file beside the archive
+#
+# Version.c IS a member -- the Makefile's archive rule is
+# `ar cru $(LIBRARY) $(OBJS) Version' -- and it is the one file here that the
+# release generates at build time with mkvers rather than shipping as source.
+#
+# Order matters: it is the Makefile's OBJS order, then Version, so a
+# duplicate definition is resolved the way the VAX's `ld' resolved it.  Do not
+# sort this file.
+#
+f77	abort_
+f77	besj0_
+f77	besj1_
+f77	besjn_
+f77	besy0_
+f77	besy1_
+f77	besyn_
+f77	c_abs
+f77	c_cos
+f77	c_div
+f77	c_exp
+f77	c_log
+f77	c_sin
+f77	c_sqrt
+f77	d_abs
+f77	d_acos
+f77	d_asin
+f77	d_atan
+f77	d_atn2
+f77	d_cnjg
+f77	d_cos
+f77	d_cosh
+f77	d_dim
+f77	d_dprod
+f77	d_exp
+f77	d_imag
+f77	d_int
+f77	d_lg10
+f77	d_log
+f77	d_mod
+f77	d_nint
+f77	d_prod
+f77	d_sign
+f77	d_sin
+f77	d_sinh
+f77	d_tan
+f77	d_tanh
+f77	dbesj0_
+f77	dbesj1_
+f77	dbesjn_
+f77	dbesy0_
+f77	dbesy1_
+f77	dbesyn_
+f77	derf_
+f77	derfc_
+f77	ef1asc_
+f77	ef1cmc_
+f77	erf_
+f77	erfc_
+f77	exit_
+f77	h_abs
+f77	h_dim
+f77	h_dnnt
+f77	h_indx
+f77	h_len
+f77	h_mod
+f77	h_nint
+f77	h_sign
+f77	hl_ge
+f77	hl_gt
+f77	hl_le
+f77	hl_lt
+f77	i_abs
+f77	i_dim
+f77	i_dnnt
+f77	i_indx
+f77	i_len
+f77	i_mod
+f77	i_nint
+f77	i_sign
+f77	l_ge
+f77	l_gt
+f77	l_le
+f77	l_lt
+f77	lnblnk_
+f77	long_
+f77	main
+f77	pow_ci
+f77	pow_dd
+f77	pow_di
+f77	pow_hh
+f77	pow_ii
+f77	pow_ri
+f77	pow_zi
+f77	pow_zz
+f77	r_abs
+f77	r_acos
+f77	r_asin
+f77	r_atan
+f77	r_atn2
+f77	r_cnjg
+f77	r_cos
+f77	r_cosh
+f77	r_dim
+f77	r_exp
+f77	r_imag
+f77	r_int
+f77	r_lg10
+f77	r_log
+f77	r_mod
+f77	r_nint
+f77	r_sign
+f77	r_sin
+f77	r_sinh
+f77	r_sqrt
+f77	r_tan
+f77	r_tanh
+f77	rand_
+f77	random_
+f77	range
+f77	rindex_
+f77	s_cat
+f77	s_cmp
+f77	s_copy
+f77	s_paus
+f77	s_rnge
+f77	s_stop
+f77	short_
+f77	signal_
+f77	subout
+f77	traper_
+f77	trapov_
+f77	trpfpe_
+f77	z_cos
+f77	z_div
+f77	z_exp
+f77	z_log
+f77	z_sin
+f77	z_sqrt
+f77	Version
+i77	backspace
+i77	c_dfe
+i77	c_iio
+i77	c_sfe
+i77	close
+i77	dofio
+i77	dolio
+i77	douio
+i77	due
+i77	endfile
+i77	err
+i77	f77_abort
+i77	f_errlist
+i77	fmt
+i77	fmtlib
+i77	inquire
+i77	lread
+i77	lwrite
+i77	open
+i77	rdfe
+i77	rdfmt
+i77	rewind
+i77	rfi
+i77	rsfe
+i77	rsli
+i77	rsnmle
+i77	sue
+i77	util
+i77	wdfe
+i77	wfi
+i77	wrtfmt
+i77	wsfe
+i77	wsli
+i77	wsnmle

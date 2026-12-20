@@ -36,7 +36,7 @@ bmap(ip, bn, rwflg, size)
 	struct buf *bp, *nbp;
 	struct fs *fs;
 	int j, sh;
-	daddr_t nb, lbn, *bap, pref, blkpref();
+	daddr_t nb, lbn, *bap, pref, ranb, blkpref();
 
 	if (bn < 0) {
 		u.u_error = EFBIG;
@@ -170,6 +170,17 @@ gotit:
 		sh /= NINDIR(fs);
 		i = (bn / sh) % NINDIR(fs);
 		nb = bap[i];
+		/*
+		 * The read-ahead block has to be read *here*, while the
+		 * indirect block is still held.  Upstream reads it after the
+		 * brelse() below, from the same pointer -- bap points into
+		 * bp's data, so that is a read of a released buffer.  On the
+		 * VAX nothing reclaims a buffer that fast and it never
+		 * mattered; here getnewbuf() hands the buffer out again
+		 * immediately, and the read-ahead block number came back
+		 * pointing at a block past the end of the disk.
+		 */
+		ranb = (i < NINDIR(fs) - 1) ? bap[i+1] : (daddr_t)0;
 		if (nb == 0) {
 			if (rwflg==B_READ) {
 				brelse(bp);
@@ -206,7 +217,7 @@ gotit:
 	 * calculate read-ahead.
 	 */
 	if (i < NINDIR(fs) - 1) {
-		rablock = fsbtodb(fs, bap[i+1]);
+		rablock = fsbtodb(fs, ranb);
 		rasize = fs->fs_bsize;
 	}
 	return (nb);

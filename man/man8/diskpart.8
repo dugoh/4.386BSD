@@ -19,6 +19,9 @@ diskpart \- calculate default disk partition sizes
 size
 ]
 disk-type
+[
+.I disk
+]
 .SH DESCRIPTION
 .I Diskpart
 is used to calculate the disk partition sizes based on the
@@ -80,8 +83,29 @@ h	unused	unused	291346	291346
 If an unknown disk type is specified, 
 .I diskpart
 will prompt for the required disk geometry information.
+.PP
+On the i386, the disk type
+.B pc-bios
+is not a
+.IR disktab (5)
+entry: it asks the drive for its own cylinder/head/sector geometry and
+lays out the standard prototype partitions described above.
+.I disk
+names the drive, either as a full path
+.RI ( /dev/rwd0c )
+or by the short name the device driver gives it
+.RI ( wd0 );
+if it is omitted,
+.B wd0
+is used.
+This is the same geometry and layout that
+.IR disklabel (8)
+uses for its
+.B pc-bios
+disk type.
 .SH SEE ALSO
 disktab(5),
+disklabel(8),
 bad144(8)
 .SH BUGS
 Most default partition sizes are based on historical artifacts

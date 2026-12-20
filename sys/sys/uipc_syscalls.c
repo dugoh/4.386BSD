@@ -213,10 +213,17 @@ connect()
 		return;
 	}
 	s = splnet();
+	{
+	label_t lq;
+
+	lq = u.u_qsave;
 	if (setjmp(&u.u_qsave)) {
+		u.u_qsave = lq;
 		if (u.u_error == 0)
 			u.u_error = EINTR;
 		goto bad2;
+	}
+	u.u_qsave = lq;
 	}
 	while ((so->so_state & SS_ISCONNECTING) && so->so_error == 0)
 		sleep((caddr_t)&so->so_timeo, PZERO+1);

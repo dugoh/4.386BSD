@@ -163,6 +163,19 @@ struct formalrtn	frtn;
  *	however there is no way to access externals from C
  *	whose names do not begin with an "_".
  */
+/*
+ *	i386.  START is USER_VA: the port's linker puts user text at
+ *	0x40000000 (bin/cc.c, ld -T 0x40000000) and px_header is linked
+ *	there too, so the pxhdr offset in the object file addresses the
+ *	same bytes at run time.  HEADER_BYTES is the size of the stripped
+ *	px_header binary padded to a block, including the room at its end
+ *	for the pxhdr that pi writes; it is measured, not guessed, and the
+ *	installer pads /usr/lib/px_header to this many bytes.
+ */
+#ifdef i386
+#   define HEADER_BYTES	16384			/* the size of px_header */
+#   define START 0x40000000			/* beginning of text */
+#endif i386
 #ifdef vax
 #   define HEADER_BYTES	2048			/* the size of px_header */
 #   define START 0x0				/* beginning of text */

@@ -13,6 +13,19 @@
 #include "uio.h"
 #else
 #include <sys/uio.h>
+/*
+ * A structure that names a tag has to have that tag defined, even when it
+ * only points at it: PCC answers "undefined structure" for an undeclared
+ * one, and nameidata names struct inode and struct direct by value and by
+ * pointer.  The kernel has both by the time it reads this -- its include
+ * order puts inode.h and dir.h first -- so the hole was invisible until
+ * user.h pulled this header into a program.
+ *
+ * Same form as user.h and proc.h: quoted names for the kernel's tree,
+ * angle brackets for an installed one.
+ */
+#include <sys/inode.h>
+#include <sys/dir.h>
 #endif
 
 /*

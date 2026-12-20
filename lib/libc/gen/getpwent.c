@@ -10,18 +10,25 @@ static char sccsid[] = "@(#)getpwent.c	5.2 (Berkeley) 3/9/86";
 
 #include <stdio.h>
 #include <pwd.h>
-#include <ndbm.h>
 
+/*
+ * 4.3BSD-Quasijarus's getpwent.c includes <ndbm.h> and keeps a DBM handle
+ * beside the FILE, because its getpwuid()/getpwnam() read a *dbm* database.
+ * This medium has a plain /etc/passwd and no database, so the lookups here
+ * are the sequential-scan form (see getpwuid.c), and nothing in this build
+ * ever opens a dbm.
+ *
+ * The dbm handle and the two shared variables it went with are therefore
+ * gone, and so is the branch of endpwent() that closed it -- unreachable
+ * code referring to a library this system does not have.  Everything that
+ * decides what a password entry *is* is untouched.
+ */
 static char EMPTY[] = "";
 static FILE *pwf = NULL;
 static char line[BUFSIZ+1];
 static struct passwd passwd;
 
-/*
- * The following are shared with getpwnamuid.c
- */
 char	*_pw_file = "/etc/passwd";
-DBM	*_pw_db;
 int	_pw_stayopen;
 
 setpwent()
@@ -37,11 +44,6 @@ endpwent()
 	if (pwf != NULL) {
 		fclose(pwf);
 		pwf = NULL;
-	}
-	if (_pw_db != (DBM *)0) {
-		dbm_close(_pw_db);
-		_pw_db = (DBM *)0;
-		_pw_stayopen = 0;
 	}
 }
 

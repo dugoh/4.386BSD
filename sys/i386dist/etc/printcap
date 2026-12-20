@@ -1,0 +1,14 @@
+#
+# printcap -- line printer description for the i386 medium.
+#
+# One printer, the PC parallel port: /dev/lp is char major 4 minor 0 in
+# this kernel's cdevsw (usr/src/sys/i386dist/dev/MAKEDEV, mkmedia.py).
+# The release's usr.lib/lpr/etc.printcap is the VAX example (DecWriter,
+# Versatec, remote ucbvax); none of those devices exist on this machine.
+#
+# sd= is the spool directory /etc/get creates, and lf= goes in /usr/adm,
+# which get also creates.  Start /usr/lib/lpd from /etc/rc.local when a
+# printer is attached; the release leaves that to the site.
+#
+lp|local parallel printer:\
+	:lp=/dev/lp:sd=/usr/spool/lpd:lf=/usr/adm/lpd-errs:

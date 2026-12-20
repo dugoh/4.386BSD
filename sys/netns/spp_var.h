@@ -18,6 +18,33 @@
  */
 
 /*
+ *	s_timer[] below is sized by SPPT_NTIMERS, which lives in
+ *	<netns/spp_timer.h>.  The kernel sources knew to include that first;
+ *	a userland program did not, and trsp(8) -- which includes this
+ *	header and nothing else from netns -- has never compiled because of
+ *	it.  Including it here makes the header self-sufficient; spp_timer.h
+ *	guards its defines, so the kernel's existing include order still
+ *	works.
+ */
+/*
+ *	QUOTES, NOT ANGLE BRACKETS.
+ *
+ *	The file is in THIS directory, and quote-form searches the includer's
+ *	own directory first.  Angle-form goes through the -I list, and on the
+ *	build machines that list reaches /usr/include before the tree -- so
+ *	the VAX kernel build picked up the guest's OLD spp_timer.h while
+ *	compiling this NEW spp_var.h, and reported
+ *
+ *		"/usr/include/netns/spp_timer.h", line 89:
+ *			redeclaration of spptimers
+ *
+ *	-- the guard was in the file the compiler never read.  Quote-form
+ *	reaches the file sitting beside this one, which is the one that
+ *	matches, and it works the same for the kernel and for trsp(8).
+ */
+#include "spp_timer.h"
+
+/*
  * Sp control block, one per connection
  */
 struct sppcb {

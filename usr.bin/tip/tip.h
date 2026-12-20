@@ -7,6 +7,19 @@
  */
 
 /*
+ *	PORT OVERLAY -- usr/src/usr.bin/tip/tip.h.
+ *
+ *	This is 4.3BSD's tip.h with one change: the byte-order test on the
+ *	zzhack macros below now names i386 alongside vax, because this port
+ *	is little-endian and is compiled with -Uvax.  Everything else is
+ *	upstream's, unchanged, and the release tree is left alone.
+ *
+ *	Without it tip builds, connects and forwards input, but its escape
+ *	character is read from the wrong byte of the variable table and so
+ *	never matches: ~. goes down the line as three ordinary characters.
+ */
+
+/*
  * tip - terminal interface program
  */
 
@@ -121,7 +134,27 @@ typedef
 #define value(v)	vtable[v].v_value
 
 #define number(v)	((((zzhack *)(&(v))))->zz_number)
-#ifdef vax
+/*
+ *	This is a BYTE ORDER test, not a machine test.
+ *
+ *	vtable[] holds an int, and the macros below read parts of it through
+ *	a union: the low half as a boolean, the low byte as a character.  On
+ *	a little-endian machine those are zz_boolean[0] and zz_character[0];
+ *	on a big-endian one they are [1] and [3].  Upstream spells the
+ *	distinction `#ifdef vax' because every machine it was built on that
+ *	was not a VAX was big-endian.
+ *
+ *	i386 is little-endian, and this port compiles with -Uvax, so the
+ *	`#else' arm was taken and every value read the wrong byte.  The
+ *	symptom that found it: character(value(ESCAPE)) returned byte 3 of
+ *	the int "~", which is 0, so `gch == character(value(ESCAPE))' was
+ *	never true and tip could not be escaped from with ~.  The escape
+ *	character went down the line as ordinary data.
+ *
+ *	So i386 joins vax on the little-endian side.  A machine with the
+ *	other byte order would take the #else arm, which is still there.
+ */
+#if defined(vax) || defined(i386)
 #define boolean(v)	((((zzhack *)(&(v))))->zz_boolean[0])
 #define character(v)	((((zzhack *)(&(v))))->zz_character[0])
 #else

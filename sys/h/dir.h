@@ -7,6 +7,20 @@
  */
 
 /*
+ * Included more than once, harmlessly.
+ *
+ * 4.3BSD's headers have no include guards, which is fine while each one is
+ * pulled in by exactly one route.  This port installs them for userland, and
+ * there the routes multiply: user.h includes namei.h, namei.h includes this
+ * header, and ufs_subr.c's own list -- compiled for userland by fsck, and by
+ * the chk_userh4 probe -- includes it directly as well.  Without a guard the
+ * structure is declared twice and PCC answers "redeclaration".
+ */
+#ifndef	_DIR_
+#define	_DIR_
+
+
+/*
  * A directory consists of some number of blocks of DIRBLKSIZ
  * bytes, where DIRBLKSIZ is chosen such that it can be transferred
  * to disk in a single atomic operation (e.g. 512 bytes on most machines).
@@ -96,3 +110,5 @@ struct dirtemplate {
 	char	dotdot_name[4];		/* ditto */
 };
 #endif
+
+#endif /* _DIR_ */

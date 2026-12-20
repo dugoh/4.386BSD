@@ -25,7 +25,7 @@ static char sccsid[] = "@(#)cmdtab.c	5.6 (Berkeley) 6/29/88";
  * User FTP -- Command Tables.
  */
 int	setascii(), setbell(), setbinary(), setdebug(), setform();
-int	setglob(), sethash(), setmode(), setpeer(), setport();
+int	setglob(), sethash(), setmode(), setpeer(), setport(), setpassive();
 int	setprompt(), setstruct();
 int	settenex(), settrace(), settype(), setverbose();
 int	disconnect();
@@ -69,6 +69,7 @@ char	mputhelp[] =	"send multiple files";
 char	nmaphelp[] =	"set templates for default file name mapping";
 char	ntranshelp[] =	"set translation table for default file name mapping";
 char	porthelp[] =	"toggle use of PORT cmd for each data connection";
+char	passivehelp[] =	"toggle passive mode for data connections";
 char	prompthelp[] =	"force interactive prompting on multiple commands";
 char	proxyhelp[] =	"issue command on alternate connection";
 char	pwdhelp[] =	"print working directory on remote machine";
@@ -128,6 +129,7 @@ struct cmd cmdtab[] = {
 	{ "nmap",	nmaphelp,	0,	0,	1,	setnmap },
 	{ "ntrans",	ntranshelp,	0,	0,	1,	setntrans },
 	{ "open",	connecthelp,	0,	0,	1,	setpeer },
+	{ "passive",	passivehelp,	0,	0,	0,	setpassive },
 	{ "prompt",	prompthelp,	0,	0,	0,	setprompt },
 	{ "proxy",	proxyhelp,	0,	0,	1,	doproxy },
 	{ "sendport",	porthelp,	0,	0,	0,	setport },

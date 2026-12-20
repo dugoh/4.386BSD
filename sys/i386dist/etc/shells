@@ -1,0 +1,15 @@
+#
+# /etc/shells -- the shells this system has.
+#
+#	getusershell(3) reads this file, and passwd(1) uses it to validate a
+#	shell before changing an account to it.  Without the file, libc falls
+#	back to a built-in list of { /bin/sh, /bin/csh } -- and this port has
+#	no csh, so the fallback offers a shell that does not exist.  A person
+#	changing their shell to /bin/csh would be told it was acceptable and
+#	then have no shell at all at the next login.
+#
+#	So the list is what is actually on the disk, not what 4.3BSD's
+#	fallback assumes.  When csh is ported (MISCTODO, "Breadth") it belongs
+#	here, and that is the only place it needs adding.
+#
+/bin/sh

@@ -1,4 +1,17 @@
 /*
+ * vm_page.c -- 4.3BSD's file, verbatim, and there is no i386 half.
+ *
+ *	This is the VAX's paging daemon and the page-fault entry points.  It
+ *	is not shared code made machine-dependent here: it is VAX code, and
+ *	it does NOT compile for i386 (BTOPUSRSTACK, pg_v).  This machine's
+ *	pager lives in i386/pmap.c and the files under sys/ that carry its
+ *	second half, so there is nothing to put in an `i386' branch and no
+ *	guard is invented for one.  Neither conf/files lists it for i386, so
+ *	no i386 build ever reaches it; a VAX build does, and gets Berkeley's
+ *	text unchanged.
+ */
+
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.

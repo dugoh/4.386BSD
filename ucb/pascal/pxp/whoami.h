@@ -18,6 +18,18 @@
  *	hardware characteristics:
  *	address size (16 or 32 bits) and byte ordering (normal or dec11 family).
  */
+/*
+ *	i386: the same machine model the port's piwhoami.h gives pi --
+ *	32-bit addresses and little-endian (DEC11) byte order.  pxp's own
+ *	code reads only ADDR32 (table sizes in 0.h and the input line
+ *	length in yy.h's CBSIZE); DEC11 is set to match the port's pi,
+ *	whose p-code pxp's shared sources know how to read.
+ */
+#ifdef i386
+#undef	ADDR16
+#define	ADDR32
+#define	DEC11
+#endif i386
 #ifdef vax
 #undef	ADDR16
 #define	ADDR32

@@ -121,6 +121,12 @@ mrfixup()
 {
 	register char **argv, *p, c;
 	char *ap;
+	/*
+	 *	PORT: Mrs is declared extern in dohist() but not here.  The
+	 *	VAX compiler took the undeclared name as an implicit extern;
+	 *	pcc reports an undefined name as an error.
+	 */
+	extern char *Mrs;
 
 	argv = &Varg[VSTART];
 	p = Mrs;

@@ -7,6 +7,17 @@ struct packet gpkt;
 int	num_files, had_ffile;
 int	F_Opened, Opened, Domrs, First;
 char	*Comments, *Mrs, *ffile;
+/*
+ *	PORT: Pgmr and Sflags at file scope.
+ *
+ *	The release declares these extern inside cmt(), but do_delt() and
+ *	fixintdel() use them too.  The VAX compiler accepted the undeclared
+ *	names as implicit externs; this port's pcc reports an undefined
+ *	name as an error, so the declarations are moved here where they
+ *	cover every function in the file.
+ */
+extern	char	*Sflags[];
+extern	char	Pgmr[SZLNAM];
 char	Cstr[BUFSIZ], Mstr[BUFSIZ], Line[BUFSIZ], had[26];
 FILE	*iop, *Xiop;
 static	char ifde[] = "initial file does not exists";
@@ -80,8 +91,6 @@ cmt(file)
 register char *file;
 {
 	extern char had_dir, had_standinp;
-	extern	char	*Sflags[];
-	extern	char	Pgmr[SZLNAM];
 	char	line[BUFSIZ];
 	int	fowner, downer, user;
 

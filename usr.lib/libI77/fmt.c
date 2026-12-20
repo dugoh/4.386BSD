@@ -33,6 +33,10 @@
 #define SYLMX 300
 #endif
 
+#ifdef i386
+#define SYLMX 300
+#endif
+
 LOCAL struct syl syl_vec[SYLMX];
 struct syl *syl_ptr;
 LOCAL int parenlvl,revloc;

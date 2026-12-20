@@ -1,0 +1,53 @@
+#
+# Libraries the release's Makefiles link that this port does not build.
+#
+#	<name>	<why not>
+#
+# WHY THIS FILE EXISTS.
+#
+#	Twenty-two links in one pass-B run died with "ld:-l<name>: cannot
+#	open", and each was found the same way: a guest build, forty
+#	minutes, a log to read.  The information was on the HOST the whole
+#	time -- `grep -rn -- '-l[a-z]' 4.3BSD-Quasijarus/*/**/Makefile' --
+#	and nothing was doing it.
+#
+#	So tools/check_objects.py now collects every -l<name> the release's
+#	Makefiles ask for and requires each one to be either
+#
+#	  * an archive in vax386/build/lib<name>.a, or
+#	  * a row in this file, with a reason.
+#
+#	A name in neither place fails the gate in seconds instead of costing
+#	a run.  A name added to a Makefile cannot be silently unbuildable:
+#	someone has to provide the archive or write down why not.
+#
+# WHAT COUNTS AS A REASON.  Not "later" -- this file is for real answers:
+# the library is built and reaches the target under another name, or the
+# program that needs it is not part of this port.
+#
+#	A ROW HERE IS A PROMISE THAT SOMETHING READS IT.  libdbm was listed
+#	with the reason "its users are not in this port" -- true when written,
+#	and false once vacation was added, so four programs linked -ldbm and
+#	failed.  tools/check_objects.py reads this file, but it cannot tell a
+#	reason that has expired from one that is still true; the only defence
+#	is that a reason names something checkable.
+#
+#	termcap		built by usr.lib/libtermlib.  NOT a row here: it is an
+#			archive this port must produce, so the check requires
+#			build/libtermcap.a to exist.  Putting it in this file
+#			would have made the check blind to the defect that
+#			started it -- the archive was built and never renamed.
+#	Then the rows.  One word, a tab, and the reason -- the check reads the
+#	first word of every non-comment line.
+#
+#	LINK NAMES ARE NOT ROWS.  -ltermlib and -ll are satisfied by links
+#	this port MAKES (libtermlib.a -> libtermcap.a, libl.a -> libln.a), and
+#	the check follows those links to their targets.  A row for them would
+#	have made the check blind to the defect that started all this: the
+#	archive was built, and never renamed.
+#
+n		ucb/pascal/pxp builds its own; pxp is not ported yet
+s		ucb/pascal/pxp builds its own; pxp is not ported yet
+resolv		sendmail's resolver; sendmail is not in this port
+unet		uucp's private library; uucp is not in this port
+PW		libPW; dbx takes XDISLIB instead

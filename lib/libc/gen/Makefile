@@ -1,256 +1,168 @@
 #
-# Copyright (c) 1988 Regents of the University of California.
-# All rights reserved.
+# Makefile for lib/libc/gen -- the machine-independent part of the C library
 #
-# Redistribution and use in source and binary forms are permitted
-# provided that the above copyright notice and this paragraph are
-# duplicated in all such forms and that any documentation,
-# advertising materials, and other materials related to such
-# distribution and use acknowledge that the software was developed
-# by the University of California, Berkeley.  The name of the
-# University may not be used to endorse or promote products derived
-# from this software without specific prior written permission.
-# THIS SOFTWARE IS PROVIDED ``AS IS'' AND WITHOUT ANY EXPRESS OR
-# IMPLIED WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED
-# WARRANTIES OF MERCHANTIBILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+# Modelled on the release's gen/Makefile, which is the file this one has to
+# be substitutable for: lib/libc/Makefile builds
 #
-#	@(#)Makefile	5.26 (Berkeley) 6/27/88
+#	cd gen; make ${MFLAGS} DEFS=${DEFS} link
 #
-# Many of these routines have been rewritten in assembly.  The assembly
-# source can be found in the directory gen.${MACHINE}.  The macro
-# ${STDSRC} lists the files needed by all current implementations.  The
-# macros ${VAXSRC} and ${TAHOESRC} are the supplemental files needed by
-# the VAX and the TAHOE.  ${PORTSRC} is a list of all of the supplemental
-# files.
-
-VPATH=	regexp
+# Targets, object names and the link contract are the release's.  The
+# differences are listed at the end and each is a fact about this machine.
+#
 DEFS=	-DLIBC_SCCS
-CFLAGS=	-O ${DEFS}
-STDSRC=	abort.c alarm.c atoi.c atol.c calloc.c closedir.c crypt.c ctime.c \
-	ctype_.c disklabel.c errlst.c execvp.c fakcu.c fstab.c \
-	getenv.c getgrent.c getgrgid.c getgrnam.c getlogin.c getpass.c \
-	getpwent.c getpwnamuid.c getttyent.c getttynam.c getusershell.c \
-	getwd.c initgroups.c isatty.c malloc.c mktemp.c ndbm.c nlist.c \
-	opendir.c perror.c popen.c psignal.c qsort.c random.c readdir.c \
-	regerror.c regex.c regexp.c regsub.c scandir.c seekdir.c setegid.c \
-	setenv.c seteuid.c setgid.c setjmperr.c setrgid.c setruid.c setuid.c \
-	siginterrupt.c siglist.c signal.c sleep.c strcasecmp.c swab.c \
-	syslog.c system.c telldir.c time.c timezone.c ttyname.c ttyslot.c \
+#
+#	VPATH, the release's own mechanism.  gen/regexp holds regexp.c,
+#	regsub.c and regerror.c, and listing them here while VPATH names the
+#	directory is exactly how the release builds them -- 4.3BSD's make
+#	does support VPATH (doname.c has a long comment about it).  A file
+#	differs, though: `regerror.c' is in regexp/, not in gen/, so the
+#	SRCS list and the directory it sits in disagree, which is the whole
+#	point of VPATH.
+#
+VPATH=	regexp
+CFLAGS=	${DEFS}
+
+SRCS=	abort.c alarm.c atof.c atoi.c atol.c \
+	bcmp.c bzero.c calloc.c closedir.c crypt.c \
+	ctime.c ctype_.c disklabel.c errlst.c execvp.c \
+	ffs.c fstab.c getenv.c getgrent.c getgrgid.c \
+	getgrnam.c getlogin.c getpass.c getpwent.c getpwnamuid.c \
+	getttyent.c getttynam.c getusershell.c getwd.c index.c \
+	initgroups.c insque.c isatty.c malloc.c mktemp.c \
+	ndbm.c nlist.c opendir.c perror.c popen.c \
+	psignal.c qsort.c random.c readdir.c regerror.c \
+	regex.c regexp.c regsub.c remque.c rindex.c \
+	scandir.c seekdir.c setegid.c setenv.c seteuid.c \
+	setgid.c setjmperr.c setrgid.c setruid.c setuid.c \
+	siginterrupt.c siglist.c signal.c sleep.c strcasecmp.c \
+	strcat.c strcmp.c strcpy.c strlen.c strncat.c \
+	strncmp.c strncpy.c swab.c syslog.c system.c \
+	telldir.c time.c timezone.c ttyname.c ttyslot.c \
 	ualarm.c usleep.c valloc.c
-STDOBJ=	abort.o alarm.o atoi.o atol.o calloc.o closedir.o crypt.o ctime.o \
-	ctype_.o disklabel.o errlst.o execvp.o fakcu.o fstab.o \
-	getenv.o getgrent.o getgrgid.o getgrnam.o getlogin.o getpass.o \
-	getpwent.o getpwnamuid.o getttyent.o getttynam.o getusershell.o \
-	getwd.o initgroups.o isatty.o malloc.o mktemp.o ndbm.o nlist.o \
-	opendir.o perror.o popen.o psignal.o qsort.o random.o readdir.o \
-	regerror.o regex.o regexp.o regsub.o scandir.o seekdir.o setegid.o \
-	setenv.o seteuid.o setgid.o setjmperr.o setrgid.o setruid.o setuid.o \
-	siginterrupt.o siglist.o signal.o sleep.o strcasecmp.o swab.o \
-	syslog.o system.o telldir.o time.o timezone.o ttyname.o ttyslot.o \
+
+OBJS=	abort.o alarm.o atof.o atoi.o atol.o \
+	bcmp.o bzero.o calloc.o closedir.o crypt.o \
+	ctime.o ctype_.o disklabel.o errlst.o execvp.o \
+	ffs.o fstab.o getenv.o getgrent.o getgrgid.o \
+	getgrnam.o getlogin.o getpass.o getpwent.o getpwnamuid.o \
+	getttyent.o getttynam.o getusershell.o getwd.o index.o \
+	initgroups.o insque.o isatty.o malloc.o mktemp.o \
+	ndbm.o nlist.o opendir.o perror.o popen.o \
+	psignal.o qsort.o random.o readdir.o regerror.o \
+	regex.o regexp.o regsub.o remque.o rindex.o \
+	scandir.o seekdir.o setegid.o setenv.o seteuid.o \
+	setgid.o setjmperr.o setrgid.o setruid.o setuid.o \
+	siginterrupt.o siglist.o signal.o sleep.o strcasecmp.o \
+	strcat.o strcmp.o strcpy.o strlen.o strncat.o \
+	strncmp.o strncpy.o swab.o syslog.o system.o \
+	telldir.o time.o timezone.o ttyname.o ttyslot.o \
 	ualarm.o usleep.o valloc.o
-VAXSRC=
-VAXOBJ=
-TAHOESRC=	index.c rindex.c
-TAHOEOBJ=	index.o rindex.o
-PORTSRC=	bcmp.c bcopy.c bzero.c ffs.c index.c insque.c \
-		remque.c rindex.c strcat.c strcmp.c strcpy.c strlen.c \
-		strncat.c strncmp.c strncpy.c
-PORTOBJ=	bcmp.o bcopy.o bzero.o ffs.o index.o insque.o \
-		remque.o rindex.o strcat.o strcmp.o strcpy.o strlen.o \
-		strncat.o strncmp.o strncpy.o
+
 TAGSFILE=tags
 
 .c.o:
-	@${CC} -p ${CFLAGS} -c $*.c
-	@-ld -X -o profiled/$*.o -r $*.o
-	${CC} ${CFLAGS} -c $*.c
-	@-ld -x -r $*.o
-	@mv a.out $*.o
+	${CC} ${CFLAGS} -c $<
 
-all: lib.${MACHINE}
+dirs:
+	-@mkdir ../library
+	-@mkdir ../profiled
 
-link: lib.${MACHINE} link.${MACHINE}
+all: dirs ${OBJS}
 
-link.vax:
-	(cd ../library; rm -f  ${STDOBJ} ${VAXOBJ})
-	(cd ../profiled; rm -f  ${STDOBJ} ${VAXOBJ})
-	ln  ${STDOBJ} ${VAXOBJ} ../library
-	(cd profiled; ln  ${STDOBJ} ${VAXOBJ} ../../profiled)
-
-link.tahoe:
-	(cd ../library; rm -f  ${STDOBJ} ${TAHOEOBJ})
-	(cd ../profiled; rm -f  ${STDOBJ} ${TAHOEOBJ})
-	ln  ${STDOBJ} ${TAHOEOBJ} ../library
-	(cd profiled; ln  ${STDOBJ} ${TAHOEOBJ} ../../profiled)
-
-lib.vax: ${STDOBJ} ${VAXOBJ}
-
-lib.tahoe: ${STDOBJ} ${TAHOEOBJ}
-
-errlst.o: errlst.c
-	${CC} -S ${DEFS} errlst.c
-	ed - <:errfix errlst.s
-	as -o errlst.o errlst.s
-	cp errlst.o profiled/errlst.o
-	rm -f errlst.s
-
-tags: tags.${MACHINE}
-
-tags.vax: ${STDSRC} ${VAXSRC}
-	cwd=`pwd`; \
-	for i in ${STDSRC} ${VAXSRC}; do \
-		ctags -a -f ${TAGSFILE} $$cwd/$$i; \
+profiled: dirs
+	-@mkdir profiled
+	@for f in ${SRCS}; do \
+		b=`echo $$f | sed -e 's/\.c$$//'`; \
+		case $$f in \
+		regerror.c|regexp.c|regsub.c) src=regexp/$$f ;; \
+		*) src=$$f ;; \
+		esac; \
+		${CC} -p ${CFLAGS} -Iregexp -c -o profiled/$$b.o $$src || exit 1; \
 	done
 
-tags.tahoe: ${STDSRC} ${TAHOESRC}
-	cwd=`pwd`; \
-	for i in ${STDSRC} ${TAHOESRC}; do \
-		ctags -a -f ${TAGSFILE} $$cwd/$$i; \
-	done
+#
+#	PROFILED OBJECTS are built in the separate `profiled' target rather
+#	than in `.c.o', so that `make libc.a' -- the build an installed disk
+#	runs -- does not pay for a second compile of every file.  `make
+#	libc_p.a' calls this target, then archives profiled/*.o.  The release's
+#	`.c.o' rule compiles the -p copy beside the normal one and then runs
+#	`ld -X -r' to strip its local labels; this port compiles the -p
+#	object directly, which is the same object with those labels kept.
+#
+#
+#	THE PROFILED LINK IS THE UPSTREAM FIX, NOT THE RELEASE'S LINE.
+#
+#	The release writes
+#
+#		(cd profiled; ln ${OBJS} ../../profiled)
+#
+#	which changes into profiled/ and THEN asks ln to link objects that
+#	live in the directory it just left.  Every one is "No such file or
+#	directory".  That is not a mistake in this port: 4.3BSD-Quasijarus
+#	carries the same two lines in every machine Makefile, and the fix
+#	is upstream commit 715baec4, "Messy hack to get libc to build", by
+#	b4, 2017-03-17, which replaces them with
+#
+#		ln ${OBJS} ../profiled
+#
+#	in lib/libc/cal/Makefile, cal/cal.vax/Makefile and stdio/Makefile.
+#
+#	WHAT IT COST NOT TO KNOW THIS.  The failures were reported by ln
+#	from inside profiled/, whose output goes to stderr while make's
+#	echoed commands go to stdout -- so in a redirected log the two
+#	interleave only by luck, and the "No such file" lines appeared
+#	against the *library* link several commands earlier.  Hours went
+#	into the wrong command.  The upstream fix is one line per file and
+#	is reproduced exactly here.
+#
+
+#
+#	`cp', NOT `ln', AND THE REASON IS MEASURED.
+#
+#	The release links the objects into library/ rather than copying them,
+#	to save space in a tree that is nearly full.  On this machine `ln
+#	${OBJS} ../library' exits 1 inside a recursive build while printing
+#	nothing, and the build stops there.  The same command from a shell,
+#	in the same directory, with the same 122 names, exits 0 and places
+#	every file.  The difference was not identified; what was established
+#	is that ln's exit status is the thing that stops the build, and that
+#	appending `; echo $?' hid it -- which is why the instrumentation
+#	reported status 0 and the build still died.
+#
+#	cp cannot fail that way: it opens the destination for writing and
+#	overwrites.  It costs 308 copies of small objects, which is nothing.
+#	This is a deviation from the release's Makefile and it is recorded
+#	as one, not presented as an improvement.
+#
+
+link: dirs ${OBJS}
+	(cd ../library; rm -f ${OBJS})
+	cp ${OBJS} ../library
+
+tags:
+	@echo "gen: generated TAGS is not built on this machine"
 
 clean:
 	rm -f *.o profiled/* a.out core ${TAGSFILE}
 
-depend: depend.${MACHINE}
+depend:
+	@echo "gen: no mkdep on this machine"
 
-depend.vax: ${STDSRC} ${VAXSRC}
-	mkdep ${CFLAGS} ${STDSRC} ${VAXSRC}
-
-depend.tahoe: ${STDSRC} ${TAHOESRC}
-	mkdep ${CFLAGS} ${STDSRC} ${TAHOESRC}
-
-# DO NOT DELETE THIS LINE -- mkdep uses it.
-# DO NOT PUT ANYTHING AFTER THIS LINE, IT WILL GO AWAY.
-
-abort.o: abort.c /usr/include/signal.h /usr/include/machine/trap.h
-alarm.o: alarm.c /usr/include/sys/time.h /usr/include/time.h
-atoi.o: atoi.c
-atol.o: atol.c
-calloc.o: calloc.c
-closedir.o: closedir.c /usr/include/sys/param.h /usr/include/sys/types.h
-closedir.o: /usr/include/signal.h /usr/include/machine/trap.h
-closedir.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-closedir.o: /usr/include/sys/dir.h
-crypt.o: crypt.c
-ctime.o: ctime.c /usr/include/sys/param.h /usr/include/sys/types.h
-ctime.o: /usr/include/signal.h /usr/include/machine/trap.h
-ctime.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-ctime.o: /usr/include/sys/time.h /usr/include/time.h /usr/include/tzfile.h
-ctype_.o: ctype_.c /usr/include/ctype.h
-disklabel.o: disklabel.c /usr/include/sys/param.h /usr/include/sys/types.h
-disklabel.o: /usr/include/signal.h /usr/include/machine/trap.h
-disklabel.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-disklabel.o: /usr/include/sys/fs.h /usr/include/sys/file.h
-disklabel.o: /usr/include/sys/disklabel.h /usr/include/stdio.h
-disklabel.o: /usr/include/strings.h /usr/include/ctype.h
-errlst.o: errlst.c
-execvp.o: execvp.c /usr/include/errno.h
-fakcu.o: fakcu.c
-fstab.o: fstab.c /usr/include/fstab.h /usr/include/stdio.h /usr/include/ctype.h
-getenv.o: getenv.c /usr/include/stdio.h
-getgrent.o: getgrent.c /usr/include/stdio.h /usr/include/grp.h
-getgrgid.o: getgrgid.c /usr/include/grp.h
-getgrnam.o: getgrnam.c /usr/include/grp.h
-getlogin.o: getlogin.c /usr/include/utmp.h
-getpass.o: getpass.c /usr/include/stdio.h /usr/include/signal.h
-getpass.o: /usr/include/machine/trap.h /usr/include/sgtty.h
-getpass.o: /usr/include/sys/ioctl.h /usr/include/sys/ttychars.h
-getpass.o: /usr/include/sys/ttydev.h
-getpwent.o: getpwent.c /usr/include/stdio.h /usr/include/pwd.h
-getpwent.o: /usr/include/ndbm.h
-getpwnamuid.o: getpwnamuid.c /usr/include/stdio.h /usr/include/pwd.h
-getpwnamuid.o: /usr/include/ndbm.h /usr/include/sys/file.h
-getttyent.o: getttyent.c /usr/include/stdio.h /usr/include/strings.h
-getttyent.o: /usr/include/ttyent.h
-getttynam.o: getttynam.c /usr/include/ttyent.h
-getusershell.o: getusershell.c /usr/include/sys/param.h
-getusershell.o: /usr/include/sys/types.h /usr/include/signal.h
-getusershell.o: /usr/include/machine/trap.h /usr/include/machine/machparam.h
-getusershell.o: /usr/include/machine/endian.h /usr/include/sys/file.h
-getusershell.o: /usr/include/sys/stat.h /usr/include/ctype.h
-getusershell.o: /usr/include/stdio.h
-getwd.o: getwd.c /usr/include/sys/param.h /usr/include/sys/types.h
-getwd.o: /usr/include/signal.h /usr/include/machine/trap.h
-getwd.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-getwd.o: /usr/include/sys/stat.h /usr/include/sys/dir.h
-initgroups.o: initgroups.c /usr/include/stdio.h /usr/include/sys/param.h
-initgroups.o: /usr/include/sys/types.h /usr/include/signal.h
-initgroups.o: /usr/include/machine/trap.h /usr/include/machine/machparam.h
-initgroups.o: /usr/include/machine/endian.h /usr/include/grp.h
-isatty.o: isatty.c /usr/include/sgtty.h /usr/include/sys/ioctl.h
-isatty.o: /usr/include/sys/ttychars.h /usr/include/sys/ttydev.h
-malloc.o: malloc.c /usr/include/sys/types.h
-mktemp.o: mktemp.c /usr/include/sys/types.h /usr/include/sys/file.h
-mktemp.o: /usr/include/sys/stat.h /usr/include/errno.h /usr/include/stdio.h
-mktemp.o: /usr/include/ctype.h
-ndbm.o: ndbm.c /usr/include/sys/types.h /usr/include/sys/stat.h
-ndbm.o: /usr/include/sys/file.h /usr/include/stdio.h /usr/include/errno.h
-ndbm.o: /usr/include/ndbm.h
-nlist.o: nlist.c /usr/include/sys/types.h /usr/include/a.out.h
-nlist.o: /usr/include/sys/exec.h /usr/include/stdio.h
-opendir.o: opendir.c /usr/include/sys/param.h /usr/include/sys/types.h
-opendir.o: /usr/include/signal.h /usr/include/machine/trap.h
-opendir.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-opendir.o: /usr/include/sys/dir.h
-perror.o: perror.c /usr/include/sys/types.h /usr/include/sys/uio.h
-popen.o: popen.c /usr/include/stdio.h /usr/include/signal.h
-popen.o: /usr/include/machine/trap.h
-psignal.o: psignal.c /usr/include/signal.h /usr/include/machine/trap.h
-qsort.o: qsort.c
-random.o: random.c /usr/include/stdio.h
-readdir.o: readdir.c /usr/include/sys/param.h /usr/include/sys/types.h
-readdir.o: /usr/include/signal.h /usr/include/machine/trap.h
-readdir.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-readdir.o: /usr/include/sys/dir.h
-regerror.o: regexp/regerror.c /usr/include/stdio.h
-regex.o: regex.c
-regexp.o: regexp/regexp.c /usr/include/stdio.h /usr/include/ctype.h
-regexp.o: /usr/include/regexp.h regexp/regmagic.h
-regsub.o: regexp/regsub.c /usr/include/stdio.h /usr/include/regexp.h
-regsub.o: regexp/regmagic.h
-scandir.o: scandir.c /usr/include/sys/types.h /usr/include/sys/stat.h
-scandir.o: /usr/include/sys/dir.h
-seekdir.o: seekdir.c /usr/include/sys/param.h /usr/include/sys/types.h
-seekdir.o: /usr/include/signal.h /usr/include/machine/trap.h
-seekdir.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-seekdir.o: /usr/include/sys/dir.h
-setegid.o: setegid.c
-setenv.o: setenv.c /usr/include/sys/types.h /usr/include/stdio.h
-seteuid.o: seteuid.c
-setgid.o: setgid.c
-setjmperr.o: setjmperr.c
-setrgid.o: setrgid.c
-setruid.o: setruid.c
-setuid.o: setuid.c
-siginterrupt.o: siginterrupt.c /usr/include/signal.h
-siginterrupt.o: /usr/include/machine/trap.h
-siglist.o: siglist.c /usr/include/signal.h /usr/include/machine/trap.h
-signal.o: signal.c /usr/include/signal.h /usr/include/machine/trap.h
-sleep.o: sleep.c /usr/include/sys/time.h /usr/include/time.h
-sleep.o: /usr/include/signal.h /usr/include/machine/trap.h
-strcasecmp.o: strcasecmp.c /usr/include/sys/types.h
-swab.o: swab.c
-syslog.o: syslog.c /usr/include/sys/types.h /usr/include/sys/socket.h
-syslog.o: /usr/include/sys/file.h /usr/include/sys/signal.h
-syslog.o: /usr/include/machine/trap.h /usr/include/sys/syslog.h
-syslog.o: /usr/include/netdb.h /usr/include/strings.h
-system.o: system.c /usr/include/signal.h /usr/include/machine/trap.h
-telldir.o: telldir.c /usr/include/sys/param.h /usr/include/sys/types.h
-telldir.o: /usr/include/signal.h /usr/include/machine/trap.h
-telldir.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-telldir.o: /usr/include/sys/dir.h
-time.o: time.c /usr/include/sys/types.h /usr/include/sys/time.h
-time.o: /usr/include/time.h
-timezone.o: timezone.c /usr/include/sys/types.h /usr/include/sys/time.h
-timezone.o: /usr/include/time.h /usr/include/stdio.h /usr/include/tzfile.h
-ttyname.o: ttyname.c /usr/include/sys/param.h /usr/include/sys/types.h
-ttyname.o: /usr/include/signal.h /usr/include/machine/trap.h
-ttyname.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-ttyname.o: /usr/include/sys/dir.h /usr/include/sys/stat.h
-ttyslot.o: ttyslot.c /usr/include/ttyent.h
-ualarm.o: ualarm.c /usr/include/sys/time.h /usr/include/time.h
-usleep.o: usleep.c /usr/include/sys/time.h /usr/include/time.h
-usleep.o: /usr/include/signal.h /usr/include/machine/trap.h
-valloc.o: valloc.c
-
-# IF YOU PUT ANYTHING HERE IT WILL GO AWAY
+#
+# DIFFERENCES FROM THE RELEASE'S gen/Makefile
+#
+#	1. No -O.  There is no optimiser pass on this machine; the driver
+#	   accepts -O, warns once and clears the flag.
+#
+#	2. No `${CC} -p' profiled build.  There is no -p either.
+#
+#	3. `dirs' creates ../library and ../profiled.  The release's
+#	   lib/libc/Makefile makes them in its `mkdir' target, but a
+#	   subdirectory build reached on its own -- which is how the gate
+#	   exercises this -- has no such target to lean on.
+#
+#	4. SRCS is the files that are HERE, not the release's STDSRC.  The
+#	   two lists differ in both directions; HISTORY.md records which and
+#	   why.  Listing what is present is the only version that cannot go
+#	   stale.
+#

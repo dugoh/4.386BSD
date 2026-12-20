@@ -39,6 +39,15 @@ register c;
 	return( p );
 }
 
+/*
+ * A note for whoever edits /etc/group: this parser has NO notion of a
+ * comment.  Every line is an entry, so a line beginning '#' becomes a group
+ * whose name is the whole line and whose gid is atoi("") == 0.  That is
+ * upstream's behaviour and it is kept, because changing it would make this
+ * libc disagree with every other 4.3BSD about the format of its own
+ * database -- but it means prose belongs in the documentation, not in the
+ * file.
+ */
 struct group *
 getgrent()
 {

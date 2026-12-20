@@ -1,0 +1,52 @@
+There is no i386 c2, and this directory is empty on purpose.
+
+What was here, and why it is gone
+---------------------------------
+
+`c20.c` through `c23.c` and `c2.h` were byte-identical to
+4.3BSD-Quasijarus's `lib/c2/c2.tahoe/` -- the Tahoe optimiser, which never
+saw an x86 mnemonic.  `c2i386` was a two-line shell script, `exec cat`, so
+that a driver which insisted on running a second pass would find one and
+pass the text through unchanged.  `c2i386.sed.disabled` was a list of
+rewrites that matched nothing in this back end's output.  `tokens` and
+`c2i386_noincl` were the remains of building it.
+
+Three of those are worth recording, because each is a specific reason not
+to bring the Tahoe code back:
+
+1. **It crashes on this back end's output.**  `c21.c` computes
+   `(cp1=p->code, *cp1++)` with no test, and `c20.c` gives a LABEL node
+   `p->code = 0`.  The first `LLB13:` label dereferences null.  The VAX
+   copy of the same file guards it (`if (OP2==r && (cp1=p->code, ...)`);
+   the Tahoe rewrite dropped that guard.
+
+2. **It silently miscompiles, which is worse.**  Labels are read with
+   `getnum()`, which requires a digit after the `L`; this assembler emits
+   `LLB13`, so `getnum("LB13")` is 0 and the output stage prints every
+   label as `L0`.  Every branch target in a function collapses onto the
+   same address.  That is not a missed optimisation.
+
+3. **It does not know the instruction set.**  Of the lines the i386 back
+   end actually emits, `subl`, `leave`, `popl`, `addl`, `call` and the
+   conditional jumps are all absent from `optab[]`, while `incl`,
+   `pushal` and `moval` -- which the back end never emits -- are present.
+   `isreg()` parses `r0`..`r11` only, so `%eax` is never a register, and
+   `natural()` returns 0 for anything containing `(`, so `28(%esp)` and
+   `-8(%ebp)` are wild.  Roughly 39% of the instruction stream would fall
+   through to an opaque node carrying the whole line as text.
+
+Where the work actually went
+----------------------------
+
+Every cleanup this back end does is inlined in the code generator, in
+`lib/pcc/pcc.i386/code.c` and `local2.c` -- frame sizing, the epilogue,
+the caller's argument pop, byte and word narrowing.  There is no separate
+optimiser pass, and there is no `-O` for one to drive: `cc` warns that
+`-O` has no effect and compiles as if it had not been given.
+
+If a peephole pass is ever wanted, it is a new file written against this
+instruction set and this label format, not a revival of this one.  The
+candidates worth having are measured in MISCTODO.md.
+
+`make` in this directory does nothing, deliberately: it used to build a
+binary that crashes and a `make install` that put it at `/lib/c2`.

@@ -127,6 +127,18 @@ If the disk does not already have a label, the
 flag must be used.
 In either case, the kernel's in-core label is replaced.
 .PP
+On the i386, the disk type
+.B pc-bios
+is not a
+.IR disktab (5)
+entry: it asks the drive for its own cylinder/head/sector geometry
+and lays out the standard prototype partitions described in
+.IR diskpart (8)
+(\fBa\fR root, \fBb\fR swap, \fBc\fR whole disk, \fBh\fR /usr on
+large disks, with \fBd\fR, \fBe\fR, \fBf\fR and \fBg\fR the remainder).
+A machine of that era has no disktab entry for whatever drive is in it,
+and the drive itself reports the geometry a PC BIOS would.
+.PP
 Alternate versions of the bootstrap files may be specified
 after the pack identifier.
 If an alternate bootstrap is not specified, the standard bootstrap will be used.
@@ -185,7 +197,7 @@ allow, respectively, writing of the pack label area on the selected disk.
 .br
 /usr/mdec/boot\fIxx\fP
 .SH "SEE ALSO"
-disktab(5), disklabel(5)
+disktab(5), disklabel(5), diskpart(8)
 .SH DIAGNOSTICS
 The kernel device drivers will not allow the size of a disk partition
 to be decreased or the offset of a partition to be changed while it is open.

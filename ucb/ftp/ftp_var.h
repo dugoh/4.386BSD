@@ -27,6 +27,7 @@
 int	trace;			/* trace packets exchanged */
 int	hash;			/* print # for each buffer transferred */
 int	sendport;		/* use PORT cmd for each data connection */
+int	passive;		/* use PASV for each data connection */
 int	verbose;		/* print messages coming back from server */
 int	connected;		/* connected to server */
 int	fromatty;		/* input is from a terminal */
@@ -46,6 +47,21 @@ int	code;			/* return/reply code for ftp command */
 int	crflag;			/* if 1, strip car. rets. on ascii gets */
 char	pasv[64];		/* passive port for proxy data connection */
 char	*altarg;		/* argv[1] with no shell-like preprocessing  */
+/*
+ *	PORT: the options that make the client usable from a script.
+ *
+ *	failed is set when a command did not do what it was asked, so that
+ *	quit() can exit with a non-zero status.  streamout is set while the
+ *	data of a transfer are being written to the standard output: the
+ *	messages the client prints must then go to the standard error, or
+ *	they become part of the file.  msgout is where they go.
+ */
+int	failed;			/* a command failed: exit status is 1 */
+int	streamout;		/* data are on stdout: messages on stderr */
+#define	msgout	(streamout ? stderr : stdout)
+char	*cmduser;		/* user name given with -u */
+char	*cmdpass;		/* password given with -w */
+char	*onefile;		/* remote file to fetch and exit, -o */
 char	ntin[17];		/* input translation table */
 char	ntout[17];		/* output translation table */
 #include <sys/param.h>

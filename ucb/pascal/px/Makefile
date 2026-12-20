@@ -5,114 +5,66 @@
 #
 #	@(#)Makefile	5.5 (Berkeley) 1/3/88
 #
-SCCSID = "@(#)Makefile 5.5 1/3/88"
-
+# i386 port: the 4.3BSD px was assembled through ${MACHINE}.sed, /lib/c2
+# and /usr/lib/pc2, which exist to put the interpreter stack on the VAX
+# hardware stack.  None of that has an i386 counterpart; the 4.4BSD-Lite
+# interpreter this tree carries instead keeps the stack in its own array
+# (machdep.h), so the build is plain C.  The generated tables are produced
+# by the HOST compiler: /bin/cc is the VAX's cc in the cross build and the
+# port's own cc on the i386.
+#
 DESTDIR =
 BINDIR = /usr/ucb
 LIBDIR = /usr/lib
 SRCDIR = ../src
 LIBPCDIR = ../../../usr.lib/libpc
-CC = cc
-CFLAGS = -O -I${SRCDIR} -I${LIBPCDIR}
-OPT = /lib/c2
-AS = as
+HOSTCC = /bin/cc
+CFLAGS = -I. -I${SRCDIR} -I${LIBPCDIR}
+LIBM = -lm
 RM = rm -f
 
-PSHDR =	opc.c pic.c
-
-PXHDR =	vars.h machdep.h
-
 PXSRC =	int.c interp.c utilities.c
-
 PXOBJ =	int.o interp.o utilities.o
-
-PXUTL =	${MACHINE}.sed clean.sed version.c
+PXHDR =	vars.h machdep.h
 
 .c.o:
 	${CC} ${CFLAGS} -c $*.c
 
+all: px
+
 px: Version.c ${PXOBJ}
-	${CC} ${CFLAGS} -o px Version.c ${PXOBJ} -lpc -lm
+	${CC} ${CFLAGS} -o px Version.c ${PXOBJ} ${LIBPCDIR}/libpc.a ${LIBM}
+
 Version.c: version.c
-	${CC} ${CFLAGS} -o version version.c
+	${HOSTCC} ${CFLAGS} -o version version.c
 	./version >Version.c
-	${RM}  version
-interp.o interp.s: interp.c ${MACHINE}.sed
-	${CC} -S -I${SRCDIR} -I${LIBPCDIR} interp.c
-	sed -f ${MACHINE}.sed <interp.s >tmp
-	${OPT} tmp interp.s
-	/usr/lib/pc2 <interp.s >tmp
-	mv tmp interp.s
-	as -o interp.o interp.s
-h02opcs.h: ${SRCDIR}/OPnames.h opc.c
-	${CC} ${CFLAGS} opc.c -o opc
+	${RM} version
+
+h02opcs.h: ${SRCDIR}/OPnames.h ${SRCDIR}/opc.c
+	${HOSTCC} ${CFLAGS} ${SRCDIR}/opc.c -o opc
 	./opc >h02opcs.h
 	${RM} opc
 
-install: px
-	install -s px ${DESTDIR}/usr/ucb/px
-
-sources: ${PXHDR} ${PXSRC} ${PXUTL}
-${PSHDR}:
-	ln -s ${SRCDIR}/$@ $@
-
-clean:
-	${RM} *.o *.s px version opc* pic*
-	${RM} h02opcs.h errs lpr core tmp
-
-prt: interp.s
-	sed -f clean.sed <interp.s
-
-grind: sources
-	${BINDIR}/ctags -v *.h *.c *.s | sort -f >index
-	${BINDIR}/vgrind -t -x index >lpr
-	${CC} ${CFLAGS} -o pic pic.c
-	${BINDIR}/vgrind -t -n READ_ME Makefile lst >>lpr
-	${BINDIR}/vgrind -t ${PXSRC} >>lpr
-	./pic >lst
-	${BINDIR}/vpr lst
-	${BINDIR}/vpr -t lpr
-	${RM} index pic lst
-
-depend:	sources
-	ls *.c | sed 's;^\(.*\)\.c;\1.o: \1.c;' >makedep
-	grep '^#[ 	]*include' *.c | sed \
-		-e '/<.*>/d' \
-		-e 's;:[^"]*"\([^"]*\)".*;: \1;' \
-		-e 's/\.c/\.o/' \
-		-e 's;: libpc.h;: ${LIBPCDIR}/libpc.h;' \
-		-e 's;: objfmt.h;: ${SRCDIR}/objfmt.h;' \
-		-e 's;: OPnames.h;: ${SRCDIR}/OPnames.h;' >>makedep
-	echo '/^# DO NOT DELETE THIS LINE/+2,$$d' >eddep
-	echo '$$r makedep' >>eddep
-	echo 'w' >>eddep
-	cp Makefile Makefile.bak
-	ed - Makefile < eddep
-	rm eddep makedep
-	echo '# DEPENDENCIES MUST END AT END OF FILE' >> Makefile
-	echo '# IF YOU PUT STUFF HERE IT WILL GO AWAY' >> Makefile
-	echo '# see make depend above' >> Makefile
-
-# DO NOT DELETE THIS LINE -- make depend uses it
-# DEPENDENCIES MUST END AT END OF FILE
-Version.o: Version.c
-int.o: int.c
-interp.o: interp.c
-utilities.o: utilities.c
-version.o: version.c
-int.o: whoami.h
+${PXOBJ}: h02opcs.h
+interp.o: machdep.h vars.h
 int.o: vars.h
-int.o: ../../../usr.lib/libpc/libpc.h
-int.o: ../src/objfmt.h
-interp.o: whoami.h
-interp.o: vars.h
-interp.o: ../src/objfmt.h
-interp.o: h02opcs.h
-interp.o: machdep.h
-interp.o: ../../../usr.lib/libpc/libpc.h
-utilities.o: whoami.h
-utilities.o: vars.h
-utilities.o: ../src/objfmt.h
-# DEPENDENCIES MUST END AT END OF FILE
-# IF YOU PUT STUFF HERE IT WILL GO AWAY
-# see make depend above
+
+install: px
+	install -c -s -m 755 px ${DESTDIR}/usr/ucb/px
+
+#	Version.c IS NOT REMOVED.  The release's own clean does not remove it
+#	either: it is a shipped file (29 bytes, `long createtime = ...;`), and
+#	the rule that regenerates it runs `./version >Version.c` where version.c's
+#	main() falls off the end after printf -- the exit status is printf's
+#	character count (30), so make stops with `*** Exit 30`.  Measured on
+#	the installed disk: a clean that removed Version.c made `make build`
+#	hit exactly that in ucb/pascal/px.
+clean:
+	${RM} *.o *.s px version opc opc.c h02opcs.h core
+
+sources:
+	@echo "px sources are in ${SRCDIR} and ${LIBPCDIR}"
+
+depend: FRC
+	@echo "depend: fixed includes are listed in this Makefile"
+FRC:

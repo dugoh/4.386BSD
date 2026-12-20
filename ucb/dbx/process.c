@@ -741,6 +741,24 @@ int nbytes;
     badaddr = addr;
     pio(process, PWRITE, TEXTSEG, buff, addr, nbytes);
     onsyserr(EIO, f);
+    /*
+     *	AND THROW AWAY THE CACHED TEXT.
+     *
+     *	iread() reads through the text cache and iwrite() did not tell it
+     *	that the text had changed, so a read taken while a breakpoint's
+     *	`int $3' was installed cached the 0xcc -- and restoring the
+     *	original byte afterwards would fix memory and leave the cache
+     *	saying `int $3', one byte long.  Any write to the instruction
+     *	stream has to invalidate what was read from it.
+     *
+     *	THIS WAS NOT THE `cont' FAULT, and saying so cost time.  With the
+     *	flush in place the fault was still there, at the same address, and
+     *	the cause was getinfo()'s pc adjustment refusing to fire on a
+     *	temporary breakpoint -- see isbpinstalled() in i386.c.  The flush
+     *	is right on its own terms: it is what a debugger must do whenever
+     *	it writes the text it also disassembles.
+     */
+    cacheflush(process);
 }
 
 /*
@@ -822,9 +840,27 @@ private write_err()
  * Ptrace options (specified in first argument).
  */
 
+/*
+ *	PORT: IREAD is ALSO a permission bit.
+ *
+ *	sys/h/inode.h defines IREAD as 0400, and this machine's <sys/user.h>
+ *	reaches it through <sys/namei.h> -- so by the time these ptrace
+ *	operation numbers are defined, IREAD is already taken and the compiler
+ *	says "IREAD redefined".  Taking inode.h's value would be far worse than
+ *	the warning: dbx would pass 0400 as a ptrace request.
+ *
+ *	So the permission bit is dropped here.  None of the other names below
+ *	collide.
+ */
+#ifdef	IREAD
+#undef	IREAD
+#endif
 #define UREAD   3       /* read from process's user structure */
 #define UWRITE  6       /* write to process's user structure */
 #define IREAD   1       /* read from process's instruction space */
+#ifdef	IWRITE		/* see IREAD above; an access(2) mode bit */
+#undef	IWRITE
+#endif
 #define IWRITE  4       /* write to process's instruction space */
 #define DREAD   2       /* read from process's data space */
 #define DWRITE  5       /* write to process's data space */
@@ -1104,6 +1140,55 @@ register int status;
 		p->reg[PROGCTR] > CODESTART
 	    ) {
 		p->reg[PROGCTR] -= 2;
+	    }
+#       endif
+	    /*
+	     *	PORT: A BREAKPOINT TRAP LEAVES THE PC PAST THE INSTRUCTION.
+	     *
+	     *	The release adjusts the PC here only for the mc68000, by 2.
+	     *	THIS MACHINE NEEDS IT TOO, by 1: `int $3' is ONE BYTE and
+	     *	is a TRAP, so when it executes EIP is left at the byte after
+	     *	it.  Without this the resumed process starts in the MIDDLE
+	     *	of the instruction the breakpoint replaced.
+	     *
+	     *	Measured: `stop at 10', `run', `cont' gave
+	     *
+	     *	    Trace/BPT trap in main at 0x2000069
+	     *	    Segmentation fault in main at 0x200006b
+	     *
+	     *	-- one byte into the instruction, because cont() stepped
+	     *	over from 0x200006a.  adb had the same defect and its fix is
+	     *	the same subtraction; see HISTORY, "A breakpoint in text
+	     *	needed a gate, not a copy".
+	     *
+	     *	Guarded on CODESTART so it only applies inside the program's
+	     *	own text, which is where a breakpoint can be.
+	     */
+#       ifdef i386
+	    /*
+	     *	...but ONLY when the stop is at a breakpoint of ours.  An
+	     *	exec also raises SIGTRAP and leaves the pc AT the entry
+	     *	point; subtracting there resumes the program one byte before
+	     *	its first instruction.  Measured, before this test existed:
+	     *	`stop in addtwo' then `run' gave
+	     *
+	     *	    Segmentation fault in . at 0x2000003
+	     *
+	     *	-- the entry point minus one, with garbage decoded as rorb.
+	     */
+	    /*
+	     *	...and the test is isbpinstalled(), not atbreakpoint():
+	     *	what matters is whether an `int $3' OF OURS is in the text
+	     *	one byte back, which includes the temporary breakpoints
+	     *	xto() plants.  atbreakpoint() knows only the user's list,
+	     *	so a stop at a temporary breakpoint left the pc one byte
+	     *	past and the resume started mid-instruction.  Measured.
+	     */
+	    if (p->status == STOPPED and p->signo == SIGTRAP and
+		p->reg[PROGCTR] > CODESTART and
+		isbpinstalled(p->reg[PROGCTR] - 1)
+	    ) {
+		p->reg[PROGCTR] -= 1;
 	    }
 #       endif
 	savetty(stdout, &(p->ttyinfo));

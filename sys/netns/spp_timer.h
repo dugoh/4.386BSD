@@ -18,6 +18,39 @@
  */
 
 /*
+ *	INCLUDE GUARD, ON THE WHOLE FILE, and it has to be the whole file.
+ *
+ *	Pre-ANSI 4.3BSD headers carry no guards: the convention was that the
+ *	kernel's .c files include them in the right order.  That works for
+ *	the kernel and breaks for a USERLAND program, and the one it broke is
+ *	trsp(8), which includes <netns/spp_var.h> -- which uses SPPT_NTIMERS
+ *	-- and never includes this file, because only a kernel source knew to.
+ *	So spp_var.h now includes it.
+ *
+ *	THE FIRST ATTEMPT GUARDED ONLY THE MACROS AND BROKE THE VAX KERNEL.
+ *	spp_debug.c does
+ *
+ *		#define SPPTIMERS
+ *		#include "spp_timer.h"
+ *		#include "spp_var.h"
+ *
+ *	and with spp_var.h pulling this file in a second time, the
+ *	`char *spptimers[]' DEFINITION further down was made twice:
+ *
+ *		"/usr/include/netns/spp_timer.h", line 89:
+ *			redeclaration of spptimers
+ *
+ *	-- a VAX kernel that no longer linked, caught by vaxkernel.sh.
+ *
+ *	A guard around the macros cannot help: this file defines an object,
+ *	not only constants.  The guard has to cover every line, which is
+ *	what this one does.  The include order the kernel relies on is
+ *	unchanged -- first inclusion still defines everything.
+ */
+#ifndef	_SPP_TIMER_H_
+#define	_SPP_TIMER_H_
+
+/*
  * Definitions of the SPP timers.  These timers are counted
  * down PR_SLOWHZ times a second.
  */
@@ -104,3 +137,5 @@ char *spptimers[] =
 #ifdef KERNEL
 extern int spp_backoff[];
 #endif
+
+#endif	/* _SPP_TIMER_H_ */

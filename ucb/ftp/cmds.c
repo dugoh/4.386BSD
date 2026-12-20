@@ -91,9 +91,19 @@ setpeer(argc, argv)
 	host = hookup(argv[1], port);
 	if (host) {
 		connected = 1;
-		if (autologin)
-			(void) login(argv[1]);
-	}
+		/*
+		 *	PORT: -u names a user just as the .netrc file would;
+		 *	the login is then attempted even when -n has turned
+		 *	the auto-login off, because -n exists to keep ftp
+		 *	from reading .netrc or prompting, not to refuse
+		 *	credentials the caller supplied.
+		 */
+		if (autologin || cmduser != NULL) {
+			if (!login(argv[1]))
+				failed = 1;
+		}
+	} else
+		failed = 1;
 }
 
 struct	types {
@@ -695,6 +705,7 @@ status(argc, argv)
 	}
 	printf("Hash mark printing: %s; Use of PORT cmds: %s\n",
 		onoff(hash), onoff(sendport));
+	printf("Passive mode: %s\n", onoff(passive));
 	if (macnum > 0) {
 		printf("Macros:\n");
 		for (i=0; i<macnum; i++) {
@@ -765,6 +776,17 @@ setport()
 	sendport = !sendport;
 	printf("Use of PORT cmds %s.\n", onoff(sendport));
 	code = sendport;
+}
+
+/*
+ * Toggle passive mode: PASV for each data connection.
+ */
+setpassive()
+{
+
+	passive = !passive;
+	printf("Passive mode %s.\n", onoff(passive));
+	code = passive;
 }
 
 /*
@@ -1175,7 +1197,8 @@ user(argc, argv)
 		aflag++;
 	}
 	if (n != COMPLETE) {
-		fprintf(stdout, "Login failed.\n");
+		fprintf(stderr, "Login failed.\n");
+		failed = 1;
 		return (0);
 	}
 	if (!aflag && argc == 4) {
@@ -1298,7 +1321,7 @@ quit()
 	if (connected) {
 		disconnect();
 	}
-	exit(0);
+	exit(failed ? 1 : 0);
 }
 
 /*
@@ -1359,7 +1382,7 @@ globulize(cpp)
 		return (1);
 	globbed = glob(*cpp);
 	if (globerr != NULL) {
-		printf("%s: %s\n", *cpp, globerr);
+		fprintf(msgout, "%s: %s\n", *cpp, globerr);
 		if (globbed)
 			blkfree(globbed);
 		return (0);

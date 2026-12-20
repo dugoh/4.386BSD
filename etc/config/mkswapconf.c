@@ -91,6 +91,15 @@ do_swap(fl)
 	} while (swap && swap->f_type == SWAPSPEC);
 	fprintf(fp, "\t{ 0, 0, 0 }\n");
 	fprintf(fp, "};\n");
+	/*
+	 * The i386's autoconf.c calls setconf() unconditionally after
+	 * setroot(); the generic form is where its body lives.  An explicit
+	 * swap table needs no such body, but the symbol has to exist -- the
+	 * VAX can guard its call with `#if GENERIC' because its ident is
+	 * GENERIC; this machine's ident is KX386.
+	 */
+	if (machine == MACHINE_I386)
+		fprintf(fp, "\nsetconf() { }\n");
 	fclose(fp);
 	return (swap);
 }

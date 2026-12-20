@@ -5,41 +5,32 @@
 #
 #	@(#)Makefile	5.4 (Berkeley) 10/27/87
 #
-CFLAGS=	-O
-
-# Programs that live in subdirectories, and have makefiles of their own.
+# i386 port: pi, px, pxp and the two utilities that do not need the pcc
+# inline pass (px_header and pmerge).  libpc is under usr.lib and is built
+# here too so that px links against the same objects the distribution
+# installs; the release's pc0 and pdx are not yet ported.
 #
-SUBDIR=	pi pc0 px pxp pdx utilities
+DESTDIR=
+LIBPCDIR= ../../usr.lib/libpc
+SUBDIR=	pi px pxp utilities
 
-all:
-	for i in eyacc ${SUBDIR}; do \
-		(cd $$i; make ${MFLAGS}); \
-	done
-
-${SUBDIR}: FRC
-	cd $@; make ${MFLAGS}
-
-tags: FRC
-	for i in eyacc ${SUBDIR}; do \
-		(cd $$i; make ${MFLAGS} DESTDIR=${DESTDIR} tags); \
+all: FRC
+	(cd ${LIBPCDIR}; make ${MFLAGS}) || exit 1
+	for i in ${SUBDIR}; do \
+		(cd $$i; make ${MFLAGS}) || exit 1; \
 	done
 
 install: FRC
-	for i in eyacc ${SUBDIR}; do \
-		(cd $$i; make ${MFLAGS} DESTDIR=${DESTDIR} install); \
+	(cd ${LIBPCDIR}; make ${MFLAGS} DESTDIR=${DESTDIR} install) || exit 1
+	for i in ${SUBDIR}; do \
+		(cd $$i; make ${MFLAGS} DESTDIR=${DESTDIR} install) || exit 1; \
 	done
 
 clean: FRC
-	rm -f a.out core *.s *.o
-	for i in eyacc ${SUBDIR}; do \
-		(cd $$i; make ${MFLAGS} clean); \
-	done
+	(cd ${LIBPCDIR}; make ${MFLAGS} clean)
+	for i in ${SUBDIR}; do (cd $$i; make ${MFLAGS} clean); done
 
-depend:
-	(cd eyacc; make ${MFLAGS} depend)
-	(cd eyacc; make ${MFLAGS} all)
-	for i in ${SUBDIR}; do \
-		(cd $$i; make ${MFLAGS} depend); \
-	done
+depend: FRC
+	for i in ${SUBDIR}; do (cd $$i; make ${MFLAGS} depend); done
 
 FRC:

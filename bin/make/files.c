@@ -261,16 +261,45 @@ for(od = firstod; od; od = od->nxtopendir)
 if(dirf == NULL)
 	{
 	dirf = opendir(dirname);
-	if(nopdir >= MAXDIR)
-		cldir = YES;
-	else	{
-		++nopdir;
-		od = ALLOC(dirhdr);
-		od->nxtopendir = firstod;
-		firstod = od;
-		od->dirfc = dirf;
-		od->dirn = copys(dirname);
-		fcntl(dirfd(dirf), F_SETFD, 1);
+	/*
+	 *	ONLY BOOKKEEP A DIRECTORY THAT OPENED.
+	 *
+	 *	This block used to register the stream and call
+	 *	fcntl(dirfd(dirf), F_SETFD, 1) whatever opendir returned.
+	 *	When opendir fails it returns NULL, and dirfd(NULL) reads
+	 *	the stream structure through a null pointer -- address 0.
+	 *
+	 *	On a VAX that read succeeded: address 0 is mapped, so dirfd
+	 *	returned whatever was in the interrupt vector, fcntl failed
+	 *	harmlessly, and the `if(dirf == NULL)' below printed the
+	 *	error that was meant to be printed.  On this port address 0
+	 *	is mapped but not readable from user mode, so make died with
+	 *
+	 *		address 0, pid 4961 (make) killed
+	 *		*** Exit 139
+	 *
+	 *	-- and the message that would have said WHY never appeared.
+	 *	Measured building etc/fsck, whose Makefile compiles
+	 *	/sys/sys/ufs_subr.c: with no /sys on the disk, opendir fails
+	 *	and make crashes instead of saying "Directory /sys/sys:
+	 *	Cannot open".
+	 *
+	 *	The same class as sed's fname[0] and the pty node with no
+	 *	digit: a VAX-tolerant assumption that is fatal here.
+	 */
+	if(dirf != NULL)
+		{
+		if(nopdir >= MAXDIR)
+			cldir = YES;
+		else	{
+			++nopdir;
+			od = ALLOC(dirhdr);
+			od->nxtopendir = firstod;
+			firstod = od;
+			od->dirfc = dirf;
+			od->dirn = copys(dirname);
+			fcntl(dirfd(dirf), F_SETFD, 1);
+			}
 		}
 	}
 

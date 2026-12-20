@@ -20,4 +20,24 @@
 #define PT_KILL		8	/* kill the child process */
 #define PT_STEP		9	/* single step the child */
 
+/*
+ *	Where u_fpsave sits in struct user.
+ *
+ *	A debugger addresses the u area by BYTE OFFSET, so it has to know
+ *	this number, and a debugger cannot include <user.h>.  Publishing it
+ *	here means both sides agree -- but a hand-written offset is exactly
+ *	the kind of thing that drifts silently, so the kernel itself checks
+ *	this value against `&((struct user *)0)->u_fpsave' at boot and fails
+ *	the gate if they disagree.  See init_main.c.
+ *
+ *	The offset names the first word of the 108-byte fnsave image, whose
+ *	low half is the x87 control word.
+ *
+ *	2676 is what THIS kernel's compiler says.  A host compiler with the
+ *	same headers computed 4168, because struct user's layout is not the
+ *	same under the two -- which is why the boot check exists and why the
+ *	number is not derived anywhere but there.
+ */
+#define U_FPSAVE	2676
+
 #endif

@@ -3,9 +3,19 @@ static char sccsid[] = "@(#)dbm.c	4.5 (Berkeley) 6/19/85";
 #endif
 
 #include	"dbm.h"
-#undef		NULL
+/*
+ *	`#undef NULL' and `#undef setbit' WERE HERE, and they are removed.
+ *
+ *	dbm.h defines NULL as ((char *) 0) and the code below tests
+ *	`item.dptr == NULL' against char * pointers; the undef left NULL
+ *	undefined on this machine and the compile stopped at the first test
+ *	with "NULL undefined".  The two undefs were Berkeley's guard against
+ *	a clash with <sys/types.h> on their header set, and V7's dbm.c --
+ *	the same file, before that guard -- has neither.  Measured: without
+ *	them this compiles here and the comparison is the same one dbm.h
+ *	was written to provide.
+ */
 #include	<sys/types.h>
-#undef		setbit
 #include	<sys/stat.h>
 
 dbminit(file)

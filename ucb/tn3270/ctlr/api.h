@@ -308,6 +308,24 @@ typedef struct {
  * into which of the "words".
  */
 
+/*
+ *	THE MEMBERS OF struct highlow ARE MACHINE-DEPENDENT, AND EVERY ONE
+ *	OF THEM IS INSIDE A MACHINE TEST.
+ *
+ *	The 3270 PC's BIOS interface passes a register block, and the
+ *	byte order of the *half-register* names (al, ah) differs between
+ *	machines.  So the members are declared only for the machines listed
+ *	below, and an unlisted machine gets an EMPTY struct -- which K&R C
+ *	then refuses at the first use:
+ *
+ *		"./../ctlr/api.h", line 347: undefined structure
+ *
+ *	which is nineteen failures in tn3270 and names the wrong thing.
+ *
+ *	i386 is little-endian like the VAX, so it belongs in the second
+ *	list (the one that is otherwise big-endian machines written
+ *	low-byte-first, which is what little-endian means here).
+ */
 struct highlow {
     unsigned char
 #if	defined(vax)
@@ -320,7 +338,8 @@ struct highlow {
 	dl,
 	dh;
 #endif	/* defined(vax) */
-#if	defined(sun) || defined(tahoe) || defined(ibm032) || defined(pyr)
+#if	defined(sun) || defined(tahoe) || defined(ibm032) || defined(pyr) || \
+	defined(i386)
 	ah,
 	al,
 	bh,
@@ -329,7 +348,7 @@ struct highlow {
 	cl,
 	dh,
 	dl;
-#endif	/* defined(sun) || defined(tahoe) || defined(ibm032) */
+#endif	/* sun, tahoe, ibm032, pyr, i386 */
 };
 
 struct words {

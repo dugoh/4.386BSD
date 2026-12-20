@@ -87,5 +87,16 @@ mypclose(ptr)
 		;
 	(void) sigsetmask(omask);
 	(void) signal(SIGINT, istat);
-	return (pid == -1 ? -1 : 0);
+	/*
+	 *	PORT: report the command's own status.  A command that exits
+	 *	non-zero, or is killed by a signal, is a failed transfer: the
+	 *	caller makes that the exit status of ftp, so a script that
+	 *	pipes a file into restore hears about restore's failure.
+	 */
+	if (pid == -1)
+		return (-1);
+	if (WIFSIGNALED(status) ||
+	    (WIFEXITED(status) && status.w_retcode != 0))
+		return (1);
+	return (0);
 }

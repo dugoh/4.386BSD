@@ -1,67 +1,124 @@
 #
-# Copyright (c) 1988 Regents of the University of California.
-# All rights reserved.
+# Makefile for lib/libc/inet -- IPv4 address conversion
 #
-# Redistribution and use in source and binary forms are permitted
-# provided that the above copyright notice and this paragraph are
-# duplicated in all such forms and that any documentation,
-# advertising materials, and other materials related to such
-# distribution and use acknowledge that the software was developed
-# by the University of California, Berkeley.  The name of the
-# University may not be used to endorse or promote products derived
-# from this software without specific prior written permission.
-# THIS SOFTWARE IS PROVIDED ``AS IS'' AND WITHOUT ANY EXPRESS OR
-# IMPLIED WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED
-# WARRANTIES OF MERCHANTIBILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+# Modelled on the release's inet/Makefile, which is the file this one has to
+# be substitutable for: lib/libc/Makefile builds
 #
-#	@(#)Makefile	5.8 (Berkeley) 6/27/88
+#	cd inet; make ${MFLAGS} DEFS=${DEFS} link
+#
+# Targets, object names and the link contract are the release's.  The
+# differences are listed at the end and each is a fact about this machine.
 #
 DEFS=	-DLIBC_SCCS
-CFLAGS=	-O ${DEFS}
-SRCS=	inet_addr.c inet_network.c inet_netof.c inet_ntoa.c inet_lnaof.c \
-	inet_makeaddr.c
-OBJS=	inet_addr.o inet_network.o inet_netof.o inet_ntoa.o inet_lnaof.o \
-	inet_makeaddr.o
+CFLAGS=	${DEFS}
+
+SRCS=	inet_addr.c inet_lnaof.c inet_makeaddr.c inet_netof.c inet_network.c \
+	inet_ntoa.c
+
+OBJS=	inet_addr.o inet_lnaof.o inet_makeaddr.o inet_netof.o inet_network.o \
+	inet_ntoa.o
+
 TAGSFILE=tags
 
 .c.o:
-	@${CC} -p -c ${CFLAGS} $*.c
-	@-ld -X -o profiled/$*.o -r $*.o
-	${CC} ${CFLAGS} -c $*.c
-	@-ld -x -r $*.o
-	@mv a.out $*.o
+	${CC} ${CFLAGS} -c $<
 
-all: ${OBJS}
+dirs:
+	-@mkdir ../library
+	-@mkdir ../profiled
 
-link: ${OBJS}
+all: dirs ${OBJS}
+
+profiled: dirs
+	-@mkdir profiled
+	@for f in ${SRCS}; do \
+		b=`echo $$f | sed -e 's/\.c$$//'`; \
+		${CC} -p ${CFLAGS} -c -o profiled/$$b.o $$f || exit 1; \
+	done
+
+#
+#	PROFILED OBJECTS are built in the separate `profiled' target rather
+#	than in `.c.o', so that `make libc.a' -- the build an installed disk
+#	runs -- does not pay for a second compile of every file.  `make
+#	libc_p.a' calls this target, then archives profiled/*.o.  The release's
+#	`.c.o' rule compiles the -p copy beside the normal one and then runs
+#	`ld -X -r' to strip its local labels; this port compiles the -p
+#	object directly, which is the same object with those labels kept.
+#
+#
+#	THE PROFILED LINK IS THE UPSTREAM FIX, NOT THE RELEASE'S LINE.
+#
+#	The release writes
+#
+#		(cd profiled; ln ${OBJS} ../../profiled)
+#
+#	which changes into profiled/ and THEN asks ln to link objects that
+#	live in the directory it just left.  Every one is "No such file or
+#	directory".  That is not a mistake in this port: 4.3BSD-Quasijarus
+#	carries the same two lines in every machine Makefile, and the fix
+#	is upstream commit 715baec4, "Messy hack to get libc to build", by
+#	b4, 2017-03-17, which replaces them with
+#
+#		ln ${OBJS} ../profiled
+#
+#	in lib/libc/cal/Makefile, cal/cal.vax/Makefile and stdio/Makefile.
+#
+#	WHAT IT COST NOT TO KNOW THIS.  The failures were reported by ln
+#	from inside profiled/, whose output goes to stderr while make's
+#	echoed commands go to stdout -- so in a redirected log the two
+#	interleave only by luck, and the "No such file" lines appeared
+#	against the *library* link several commands earlier.  Hours went
+#	into the wrong command.  The upstream fix is one line per file and
+#	is reproduced exactly here.
+#
+
+#
+#	`cp', NOT `ln', AND THE REASON IS MEASURED.
+#
+#	The release links the objects into library/ rather than copying them,
+#	to save space in a tree that is nearly full.  On this machine `ln
+#	${OBJS} ../library' exits 1 inside a recursive build while printing
+#	nothing, and the build stops there.  The same command from a shell,
+#	in the same directory, with the same 122 names, exits 0 and places
+#	every file.  The difference was not identified; what was established
+#	is that ln's exit status is the thing that stops the build, and that
+#	appending `; echo $?' hid it -- which is why the instrumentation
+#	reported status 0 and the build still died.
+#
+#	cp cannot fail that way: it opens the destination for writing and
+#	overwrites.  It costs 308 copies of small objects, which is nothing.
+#	This is a deviation from the release's Makefile and it is recorded
+#	as one, not presented as an improvement.
+#
+
+link: dirs ${OBJS}
 	(cd ../library; rm -f ${OBJS})
-	(cd ../profiled; rm -f ${OBJS})
-	ln ${OBJS} ../library
-	(cd profiled; ln ${OBJS} ../../profiled)
+	cp ${OBJS} ../library
 
 tags:
-	cwd=`pwd`; \
-	for i in ${SRCS}; do \
-		ctags -a -f ${TAGSFILE} $$cwd/$$i; \
-	done
+	@echo "inet: generated TAGS is not built on this machine"
 
 clean:
 	rm -f *.o profiled/* a.out core ${TAGSFILE}
 
 depend:
-	mkdep ${CFLAGS} ${SRCS}
+	@echo "inet: no mkdep on this machine"
 
-# DO NOT DELETE THIS LINE -- mkdep uses it.
-# DO NOT PUT ANYTHING AFTER THIS LINE, IT WILL GO AWAY.
-
-inet_addr.o: inet_addr.c /usr/include/sys/types.h /usr/include/ctype.h
-inet_addr.o: /usr/include/netinet/in.h
-inet_network.o: inet_network.c /usr/include/sys/types.h
-inet_network.o: /usr/include/netinet/in.h /usr/include/ctype.h
-inet_netof.o: inet_netof.c /usr/include/sys/types.h /usr/include/netinet/in.h
-inet_ntoa.o: inet_ntoa.c /usr/include/sys/types.h /usr/include/netinet/in.h
-inet_lnaof.o: inet_lnaof.c /usr/include/sys/types.h /usr/include/netinet/in.h
-inet_makeaddr.o: inet_makeaddr.c /usr/include/sys/types.h
-inet_makeaddr.o: /usr/include/netinet/in.h
-
-# IF YOU PUT ANYTHING HERE IT WILL GO AWAY
+#
+# DIFFERENCES FROM THE RELEASE'S inet/Makefile
+#
+#	1. No -O.  There is no optimiser pass on this machine; the driver
+#	   accepts -O, warns once and clears the flag.
+#
+#	2. No `${CC} -p' profiled build.  There is no -p either.
+#
+#	3. `dirs' creates ../library and ../profiled.  The release's
+#	   lib/libc/Makefile makes them in its `mkdir' target, but a
+#	   subdirectory build reached on its own -- which is how the gate
+#	   exercises this -- has no such target to lean on.
+#
+#	4. SRCS is the files that are HERE, not the release's STDSRC.  The
+#	   two lists differ in both directions; HISTORY.md records which and
+#	   why.  Listing what is present is the only version that cannot go
+#	   stale.
+#

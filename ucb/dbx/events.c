@@ -47,14 +47,11 @@ typedef struct Breakpoint *Breakpoint;
 
 #endif
 
-public boolean inst_tracing;
-public boolean single_stepping;
+public boolean inst_tracing; public boolean single_stepping;
 public boolean isstopped;
 
-public Symbol linesym;
-public Symbol procsym;
-public Symbol pcsym;
-public Symbol retaddrsym;
+public Symbol linesym; public Symbol procsym;
+public Symbol pcsym; public Symbol retaddrsym;
 
 struct Event {
     unsigned int id;
@@ -884,6 +881,29 @@ public setallbps()
     foreach (Breakpoint, p, bplist)
 	setbp(p->bpaddr);
     endfor
+}
+
+/*
+ *	Is there a breakpoint at this address?
+ *
+ *	PORT: a machine needs this to tell a BREAKPOINT trap from an EXEC
+ *	trap.  Both arrive as SIGTRAP, and on this machine a breakpoint trap
+ *	leaves the pc one byte past the `int $3' while an exec trap does not
+ *	move it at all.  Subtracting one in both cases resumes an exec'd
+ *	program one byte before its entry point -- measured: the child
+ *	segfaulted at 0x2000003 with a garbage fault address the moment `run`
+ *	started it.
+ */
+public boolean atbreakpoint(addr)
+	Address addr;
+{
+	register Breakpoint p;
+
+	foreach (Breakpoint, p, bplist)
+		if (p->bpaddr == addr)
+			return(true);
+	endfor
+	return(false);
 }
 
 /*

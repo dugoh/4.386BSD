@@ -101,8 +101,13 @@ char **argv;
 	/*
 	 * If a certain name (or names) is requested, set a pointer to the
 	 * beginning of the list.
+	 *
+	 * PORT: argc > 0.  With no name argument argv points at the NULL
+	 * terminator, and **argv reads address 0.  The VAX let that read
+	 * return zero; the i386 page zero is unmapped, so plain `atq' and
+	 * `atq -n' faulted there.
 	 */
-	if (**argv) {
+	if (argc > 0 && **argv) {
 		++namewanted;
 		namelist = argv;
 	}
@@ -199,7 +204,13 @@ char **namelist;
 	int i;					/* for loop index */
 	int rank = 1;				/* rank of a job */
 	int entryfound;				/* found file owned by user(s)*/
-	int printrank();			/* print the rank of a job */
+	/*
+	 *	PORT: the forward declaration is kept (printrank is defined
+	 *	below printqueue), and the `static' on the definition is
+	 *	dropped: `int printrank();' here and `static printrank()'
+	 *	there is a conflict this port's pcc rejects, and none of
+	 *	the other helpers in this file is static.
+	 */
 	int plastrun();				/* print the last time the 
 						   spooling area was updated */
 	int powner();				/* print the name of the owner
@@ -369,7 +380,6 @@ plastrun()
 /*
  * Print the rank of a job. (I've got to admit it, I stole it from "lpq")
  */
-static 
 printrank(n)
 {
 	static char *r[] = {

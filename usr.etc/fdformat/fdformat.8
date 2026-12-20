@@ -1,0 +1,78 @@
+.\" Copyright (c) 1983 Regents of the University of California.
+.\" All rights reserved.  The Berkeley software License Agreement
+.\" specifies the terms and conditions for redistribution.
+.\"
+.\"	@(#)fdformat.8
+.\"
+.TH FDFORMAT 8 "December 18, 2026"
+.UC 4
+.SH NAME
+fdformat \- format a floppy disk
+.SH SYNOPSIS
+.B /etc/fdformat
+[
+.B \-v
+] special
+.SH DESCRIPTION
+The
+.I fdformat
+program formats a 3.5-inch high-density (1.44MB) diskette in the
+drive associated with the special device
+.IR special .
+.I Special
+is normally the raw device
+.I /dev/rfd0a
+for drive 0
+.RI ( /dev/rfd1a
+for drive 1).
+The block device
+.I /dev/fd0a
+accepts the same
+.B FDFORMAT
+ioctl, but the raw node is the one that also reads the medium itself,
+which is what
+.B \-v
+uses.
+The format is fixed at 80 cylinders, two heads, 18 sectors per track,
+and 512 bytes per sector, which is the geometry the i386 floppy driver
+supports.
+.PP
+Before formatting a diskette
+.I fdformat
+prompts for verification if standard input is a terminal (this allows
+a user to cleanly abort the operation; note that formatting a diskette
+will destroy any existing data).
+The
+.B \-v
+option reads every track back after formatting it and compares it
+with the fill byte; a mismatch is reported and the program exits
+with a non-zero status.
+.PP
+Formatting is done by the 8272 controller, one track at a time, through
+the
+.B FDFORMAT
+ioctl of the
+.I fd
+driver.
+The data fields of every sector are filled with 0xf6, the conventional
+MFM fill byte, and the disk carries no file system or disk label until
+one is written by
+.IR newfs (8)
+and
+.IR disklabel (8).
+.SH DIAGNOSTICS
+`No such device' means that the drive is not ready,
+usually because no disk is in the drive or the drive door is open.
+`Device busy' means the floppy controller is in the middle of another
+operation.
+Other error messages are selfexplanatory.
+.SH FILES
+/dev/rfd0a
+.br
+/dev/rfd1a
+.SH SEE ALSO
+disklabel(8),
+newfs(8)
+.SH BUGS
+Only the 1.44MB MFM geometry is supported; there is no option for
+other densities or formats.

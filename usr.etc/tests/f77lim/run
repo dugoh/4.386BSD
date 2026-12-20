@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# f77lim/run -- the Fortran constant folder's BOUNDS, compiled here.
+#
+# Runs as /f77lim.run, exec'd from /etc/init (f77liminit).  The medium's
+# /usr/bin/f77, /usr/lib/f77pass1, /lib/f1, /lib/libF77.a, /lib/libI77.a
+# and /usr/lib/libm.a are the installed paths -- a pass here is a pass of
+# the installed compiler, not of a hand-linked copy.
+#
+# WHY HERE.  f77lim.f has a REAL literal at FLT_MAX, 3.4028234663852886E+38,
+# and the build-time compiler is a VAX-hosted f77pass1 whose double is a VAX
+# D-float (maximum about 1.7e38) -- it cannot represent the literal.  The
+# bounds are the i386 compiler's, so the i386 compiler is what compiles it.
+#
+# The program prints every case and the last line is
+#
+#	F77LIM RESULT <ok>/<n> ok
+#
+# -- the verdict is that count, judged on the host by postcommit.sh.
+#
+PATH=/etc:/bin:/usr/ucb:/usr/bin
+export PATH
+
+cd /tmp || exit 1
+rm -f f77lim.f f77limc.c f77lim f77lim.o f77limc.o
+cp /f77lim.f f77lim.f
+#
+# NOT /f77lim.c as /f77lim.c: the driver names each object after its
+# source's base name, so f77lim.f and f77lim.c both become f77lim.o and
+# cc -c f77lim.c overwrites the Fortran object -- the link then has only
+# the C side and answers "Undefined: _ii2_ ..." (measured: the first run
+# of this script).
+#
+cp /f77lim.c f77limc.c
+
+/usr/bin/f77 -o f77lim f77lim.f f77limc.c
+if [ -f f77lim ]; then
+	chmod 755 f77lim
+	./f77lim
+else
+	echo "F77LIM NO-BINARY"
+fi
+echo "F77LIM-TEST-DONE"

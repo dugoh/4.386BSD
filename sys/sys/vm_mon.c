@@ -1,4 +1,15 @@
 /*
+ * vm_mon.c -- 4.3BSD's file, verbatim.
+ *
+ *	Nothing in it is machine-dependent: it is the statistics a
+ *	performance monitor reads, and it was simply never listed in the
+ *	port's conf/files, so the i386 kernel never compiled it.  It is
+ *	here because `sys/conf/files' in the release lists it `standard', so
+ *	a VAX kernel needs it and the tree has to hold what both machines
+ *	read.
+ */
+
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.

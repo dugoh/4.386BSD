@@ -454,7 +454,30 @@ cvt(number, prec, flags, signp, fmtch, startp, endp)
 				startp = round(fract, (int *)NULL, startp,
 				    t - 1, (char)0, signp);
 		}
-		for (; prec--; *t++ = '0');
+		/*
+		 *	BOUNDED, BECAUSE prec CAN BE ENORMOUS.
+		 *
+		 *	This pads the fraction to the requested precision, and the
+		 *	precision arrives from the format string.  When it exceeds
+		 *	what the buffer holds -- and it can, because the e-format
+		 *	loop above only decrements prec while integer digits remain
+		 *	-- the pad runs past endp and off the end of the stack
+		 *	frame.
+		 *
+		 *	f77pass1 died on FCVS fm060 and fm099 exactly here, with
+		 *	prec about 1.05 billion, faulting at 0x2800000: the top of
+		 *	the user stack.  The instruction was `movb $0x30,(%ebx)',
+		 *	which is this loop writing a zero.
+		 *
+		 *	t < endp changes nothing for any precision that fits --
+		 *	every case that works today -- and turns a segfault into a
+		 *	truncated field for the ones that do not.
+		 *
+		 *	WHY prec GETS THAT LARGE IS STILL UNEXPLAINED.  This bound
+		 *	fixes the crash and does not answer the question; MISCTODO
+		 *	records it as open.
+		 */
+		for (; prec-- && t < endp; *t++ = '0');
 		break;
 	case 'e':
 	case 'E':
@@ -507,7 +530,7 @@ eformat:	if (expcnt) {
 				    t - 1, (char)0, signp);
 		}
 		/* if requires more precision */
-		for (; prec--; *t++ = '0');
+		for (; prec-- && t < endp; *t++ = '0');
 
 		/* unless alternate flag, trim any g/G format trailing 0's */
 		if (gformat && !(flags&ALT)) {
@@ -578,7 +601,7 @@ eformat:	if (expcnt) {
 		}
 		/* alternate format, adds 0's for precision, else trim 0's */
 		if (flags&ALT)
-			for (; prec--; *t++ = '0');
+			for (; prec-- && t < endp; *t++ = '0');
 		else if (dotrim) {
 			while (t > startp && *--t == '0');
 			if (*t != '.')

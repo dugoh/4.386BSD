@@ -1,0 +1,683 @@
+#!/bin/sh
+#
+# get -- populate a new root file system.
+#
+# Run with the working directory at the new root -- 4.3BSD's own
+# sys/vaxdist/get is run that way by buildmini, and this is that script's
+# shape for this machine.  /install.sh calls it:
+#
+#	cd /mnt
+#	sh /etc/get wd1
+#
+# The argument is the disk being installed onto, so that the fstab written
+# here names the right partition.  It is used for nothing else.
+#
+# Everything is an explicit list and nothing recurses.  4.3BSD's get is
+# written the same way, and it means the installer needs no cp -r -- which
+# this system has never exercised.
+#
+
+disk=${1-wd1}
+
+#
+# A GUARD, AND IT IS NOT DECORATION.
+#
+#	I populate the CURRENT directory.  That is right when /install.sh
+#	has done `cd /mnt' and wrong anywhere else, and "anywhere else" is
+#	not hypothetical:
+#
+#	  On 2026-12-14 this script was run from the port's own source
+#	  checkout.  It created bin, etc, lib, sys, dev, root, tmp, var,
+#	  lost+found and mnt at the top of the tree, filled usr/bin with
+#	  148 MB and bin with 267 MB, and then reached
+#
+#		cp -r /usr/include usr
+#
+#	  which on a 4.3BSD machine copies the header tree and on the
+#	  machine this port is DEVELOPED on copies Linux's -- 468 files
+#	  under usr/include replaced with zlib.h and <arpa/inet.h> from
+#	  this decade.  All of it recoverable from git and none of it
+#	  noticed for a minute, which is exactly a guard's job.
+#
+#	`set -- args' IS NOT AVAILABLE HERE, and that is written down further
+#	down this file: this shell refuses it with `--: bad option(s)'.  The
+#	first version of this guard used `set -- "$f"*' to expand the glob,
+#	which on the TARGET produced exactly that error -- so the guard did
+#	not refuse, and every install died at "install: get failed".
+#
+#	It was tested on the host's sh, which accepts `set --`.  A guard is
+#	only tested when it is tested where it runs.
+#
+#	So: `[' is an external program (/bin/[ is a link to test on the
+#	medium, and install.sh sets PATH=/etc:/bin:/usr/ucb:/usr/bin before
+#	it calls this script).  This file already uses `[ -f ... ]' twice, so
+#	it is a construct proven in this environment rather than a hope.
+#
+for f in .git/HEAD MISCTODO.md ROADMAP.md
+do
+	if [ -f "$f" ]
+	then
+		echo "get: refusing to run in `pwd` -- that is the source tree."
+		echo "get: I populate the CURRENT directory.  Run me as /install.sh does:"
+		echo "get:     cd /mnt; sh /etc/get wd1"
+		exit 1
+	fi
+done
+
+#
+# create necessary directories
+#
+#
+# lib and usr/lib are here because a 4.3BSD root has them and this list did
+# not: /lib is where cpp, ccom and crt0.o live, and /usr/lib is where libc.a
+# does.  Without the directories the toolchain copy below had nowhere to
+# land -- and it failed as "not on the medium", which blamed the medium for
+# a missing directory on the disk being built.
+#
+#
+#	usr/ucb IS HERE, AND sbin IS NOT.
+#
+#	4.3BSD has no /sbin: the four command directories are bin, etc,
+#	usr/bin and usr/ucb, and an empty /sbin is a directory the machine
+#	this port imitates does not have.  /usr/ucb was missing, and it is
+#	the one the release's own Makefiles reach into by absolute path.
+#
+#	The rest of the list is 4.3BSD's root: /usr/spool and /usr/adm are
+#	where tip logs, /usr/lib/lex holds the tables lex(1) reads at run
+#	time, and /usr/mdec is where the bootstrap lives.
+#
+DIRLIST="bin dev etc lib mnt root tmp usr usr/bin usr/ucb usr/lib usr/mdec \
+	usr/share usr/share/misc usr/spool usr/spool/uucp usr/spool/lpd usr/adm \
+	usr/spool/at usr/spool/at/past \
+	usr/dict usr/dict/special usr/lib/lex usr/lib/tmac usr/lib/refer \
+	usr/lib/term usr/lib/font usr/lib/struct \
+	var var/log var/run lost+found"
+for d in $DIRLIST
+do
+	mkdir $d
+done
+#
+# usr/spool/at/lasttimedone is the file atrun writes its last run time
+# into.  usr.bin/at/Makefile's install creates it holding "0" when it is
+# missing; the spool directory itself is in DIRLIST above.
+#
+echo 0 > usr/spool/at/lasttimedone
+
+#
+# The running system.  This is the file the boot ROM loads, so a disk
+# without it is a file system and not a system.
+#
+echo "get: vmunix"
+cp /vmunix vmunix
+
+#
+# init.  The kernel execs /etc/init, as 4.3BSD's does -- the medium has it
+# there because the harness plants it with --extra build/<prog>:/etc/init,
+# and the name is 4.3BSD's own path.  Installing it anywhere else makes a
+# disk that mounts and cannot boot.
+#
+cp /etc/init etc/init || echo "get: note -- /etc/init is not on the medium"
+
+#
+# /bin.  The same list the medium carries; a name here that the medium does
+# not have would be a silent gap in the installed system, so get reports it
+# rather than assuming.
+#
+#
+#	THE FOUR DIRECTORIES, EACH TO ITS OWN PLACE.
+#
+#	A 4.3BSD system keeps its commands in four:
+#
+#		/bin		what boot and /etc/rc need
+#		/etc		daemons and privileged tools
+#		/usr/bin	the rest of the ordinary commands
+#		/usr/ucb	the Berkeley additions
+#
+#	The medium carries every one of them at its FINAL path -- run.sh
+#	plants it there from field four of /usr/src/userland.list -- so this
+#	script copies each from the same directory to the same directory.
+#	That is 4.3BSD's own arrangement and it costs nothing: there is no
+#	mapping table here to disagree with the list.
+#
+#	EACH LIST IS THE LIST THE MEDIUM ACTUALLY CARRIES.  A name here that
+#	the medium does not have prints a note rather than vanishing, and
+#	tools/check_layout.py compares these four lists with userland.list
+#	so that the two cannot drift apart in silence.
+#
+echo "get: /bin"
+BIN="[ adb ar awk cat chmod cmp cp cpio date dd df du echo ed expr \
+	false grep hostid hostname kill ln login ls machine make mkdir \
+	mv nice nm od pagesize passwd pr ps pwd rm rmdir sed sh size \
+	strip stty su sync tar tee test true who \
+	chgrp diff rcp time wall write csh rmail"
+for i in $BIN
+do
+	cp /bin/$i bin/$i || echo "get: note -- /bin/$i is not on the medium"
+done
+
+echo "get: /etc"
+ETCBIN="bad144 disklabel diskpart dump fdformat fsck getty halt \
+	ifconfig mknod mount newfs ping rdump reboot restore route \
+	rrestore savecore shutdown slattach swapon trsp umount update \
+	ac accton arp badsect chown clri comsat cron dcheck dmesg dumpfs \
+	edquota fastboot fasthalt fingerd fsdb fstat gettable icheck inetd \
+	kgmon mkpasswd mkproto ncheck pstat quot quotacheck quotaoff \
+	quotaon renice repquota rexecd rlogind rmt rshd rwhod sa syslogd \
+	telnetd trpt tunefs vipw \
+	ftpd ntalkd routed tftpd \
+	htable XNSrouted timed timedc uucpd lpc pac config termcap map3270 \
+	named zic zdump mkhosts"
+for i in $ETCBIN
+do
+	cp /etc/$i etc/$i || echo "get: note -- /etc/$i is not on the medium"
+done
+
+echo "get: /usr/bin"
+USRBIN="basename col comm fgrep file install join lex look lorder \
+	mkdep \
+	ranlib rb rev rx rz sb sleep sort split sum sx sz tabs tip \
+	touch tr truss tsort tty uniq yacc \
+	learn lint units diff3 \
+	at atq atrm struct \
+	admin bdiff chghist cmt comb delta get prs prt rmchg rmdel \
+	sccsdiff sccshelp snull stree val what \
+	bc cal cb checkeq crypt dc deroff find m4 mesg nohup ptx spline tc \
+	tk iostat ex prof graph ratfor cu enroll xget xsend \
+	eqn neqn tbl efl refer addbib lookbib sortbib roffbib indxbib calendar \
+	nroff troff \
+	spell spellin spellout diction style explain \
+	plot tek t4013 t300 t300s t450 aedplot bgplot crtplot dumbplot \
+	gigiplot hpplot hp7221plot implot atoplot plottoa grnplot"
+for i in $USRBIN
+do
+	cp /usr/bin/$i usr/bin/$i || echo "get: note -- /usr/bin/$i is not on the medium"
+done
+
+echo "get: /usr/ucb"
+UCB="colrm compress egrep expand fold fpr fsplit ftp gcore head \
+	more printenv strings tail uncompress uptime users w wc whoami \
+	xstr yes zcat \
+	20b apply biff checknr clear colcrt ctags error f finger from \
+	rdist \
+	tn3270 mset \
+	groups indent last lastcomm leave lock logger mkstr msgs netstat \
+	quota rlogin rsh ruptime rwho sccs script soelim symorder tftp u \
+	ul unexpand unifdef vacation vmstat whereis which whois \
+	page reset sysline systat talk telnet tset \
+	pi px pxp pmerge e edit vi view gprof \
+	man apropos whatis fmt nsquery nslookup Mail mail sendbug vgrind \
+	gzcompat lpr lpq lprm lptest mailq newaliases window"
+for i in $UCB
+do
+	cp /usr/ucb/$i usr/ucb/$i || echo "get: note -- /usr/ucb/$i is not on the medium"
+done
+
+#
+# /usr/include, and it is the one thing here that is a TREE rather than a
+# list.  Three hundred headers in fifteen directories (sys, machine, arpa,
+# net, netinet, protocols, rpc, ...), and this installer's whole shape is
+# explicit lists with no recursion -- so this is the exception, and it is
+# deliberate: `cp -r' is a real recursive copy here (bin/cp.c's rcopy), and
+# listing three hundred names by hand is how a header reaches a new program
+# and then does not reach the installed disk.
+#
+# It is in this file at all because without it an installed system cannot
+# compile anything that includes a header: `cc' is installed, `libc.a' is
+# installed, and every program that includes <stdio.h> fails at cpp with
+# "Can't find include file".  That is the difference between a system you
+# can write programs on and one you can only run them on.
+#
+# usr/include is NOT in DIRLIST above on purpose: mkdir would create it,
+# and then `cp -r /usr/include usr' would make usr/include/include.
+#
+echo "get: /usr/include"
+cp -r /usr/include usr || echo "get: note -- /usr/include is not on the medium"
+
+#
+# /usr/lib/learn and /usr/lib/lint.  Trees rather than lists, for the
+# same reason /usr/include is one above: learn's lessons are 530-odd
+# files, and lint's library descriptions are generated from the llib
+# sources; writing them out by name here is how a file gets left
+# behind.  The medium carries both trees (mkmedia --tree), and cp -r is
+# a real recursive copy here (bin/cp.c's rcopy), as it is for the
+# headers.  usr/lib exists from DIRLIST and neither tree does, so each
+# copy lands at usr/lib/<name>.
+#
+echo "get: /usr/lib/learn and /usr/lib/lint"
+cp -r /usr/lib/learn usr/lib || echo "get: note -- /usr/lib/learn is not on the medium"
+cp -r /usr/lib/lint usr/lib || echo "get: note -- /usr/lib/lint is not on the medium"
+
+#
+# The setgid programs.  df reads the superblock through a raw device and ps
+# reads /dev/kmem, so both are setgid to a group that may do so.
+#
+#	A plain cp cannot do this: cp creates the destination with the
+#	CALLER's group and chmod cannot change a group, so the copy would be
+#	setgid wheel -- a bit naming the wrong group, which is worse than no
+#	bit at all because it looks right.  install(1) is on the medium for
+#	exactly this: it calls fchown itself.
+#
+#	If install is missing the copy still happens, without the group, and
+#	the note says so -- df then works for root only, which is a smaller
+#	and more visible failure than a setgid bit pointing at the wrong
+#	group.
+#
+echo "get: the setgid programs"
+#
+#	Two programs, written out.  A table and `set -- $spec' would be
+#	tidier and does not work here: this shell refuses `set -- args'
+#	("--: bad option(s)", recorded in MAKEDEV's header), and a loop
+#	variable holding four fields would need word-splitting this shell
+#	does badly.  Two lines cannot be wrong.
+#
+#
+#	/usr/bin/install, because 4.3BSD has install(1) there -- it is a
+#	usr.bin program, not a /bin one.  It was /bin/install while this
+#	port kept everything in /bin; the copy would now find nothing and
+#	silently leave df and ps without their group.
+#
+if [ -f /usr/bin/install ]
+then
+	#
+	#	-c, BECAUSE install MOVES BY DEFAULT.  4.3BSD's install does
+	#	`if (!docopy) unlink(from_name)' (install.c:181), and docopy is
+	#	set only by -c.  Without it these two lines would install df and
+	#	ps and then DELETE THEM FROM THE MEDIUM -- which works exactly
+	#	once, and then the second install in a session finds nothing.
+	#
+	/usr/bin/install -c -m 2755 -g operator -s /bin/df bin/df
+	/usr/bin/install -c -m 2755 -g kmem     -s /bin/ps bin/ps
+	/usr/bin/install -c -m 2755 -g kmem     -s /usr/bin/iostat usr/bin/iostat
+else
+	echo "get: note -- /usr/bin/install is not on the medium; df, ps and iostat are NOT setgid"
+fi
+
+#
+# login is set-user-id root, and that is not a detail: it is the only way
+# login(1) can read /etc/passwd's hash, call setuid() to the account it
+# authenticated, and still be a program that anyone may run.  Upstream's
+# bin/Makefile installs it "4755 root:bin" (bin/Makefile:70).  A copy that
+# is 0755 runs, prompts, and then fails at setuid() -- reading like a bad
+# password, which is the worst possible way for this to be wrong.
+#
+chmod 4755 bin/login 2>/dev/null
+#
+# su(1) is set-user-id root for the same reason, and upstream installs it
+# "4755 root:bin" (bin/Makefile:72).  It has to become another user before
+# it execs their shell; without the bit it can only refuse.
+#
+chmod 4755 bin/su 2>/dev/null
+
+echo "get: the development toolchain"
+for i in bin/cc lib/cpp lib/ccom bin/as bin/ld lib/crt0.o usr/lib/libc.a \
+	 lib/mcrt0.o usr/lib/gcrt0.o usr/lib/libc_p.a \
+	 usr/lib/yaccpar usr/lib/lex/ncform usr/lib/lex/nrform \
+	 usr/lib/libm.a usr/lib/libz.a usr/lib/libterm.a usr/lib/libacu.a \
+	 usr/lib/libln.a \
+	 usr/bin/f77 usr/lib/f77pass1 lib/f1 usr/lib/libF77.a usr/lib/libI77.a \
+	 usr/lib/libg.a usr/lib/gprof.callg usr/lib/gprof.flat \
+	 usr/lib/calendar usr/lib/vfontedpr usr/lib/bugfiler \
+	 usr/lib/refer/mkey usr/lib/refer/inv usr/lib/refer/hunt \
+	 usr/lib/tmac/tmac.bib usr/lib/tmac/tmac.vgrind \
+	 usr/lib/vgrindefs usr/lib/bugformat \
+	 usr/lib/term/tab300-12 usr/lib/term/tab300 usr/lib/term/tab302-12 \
+	 usr/lib/term/tab302 usr/lib/term/tab37 usr/lib/term/tab382-12 \
+	 usr/lib/term/tab382 usr/lib/term/tab450-12 usr/lib/term/tab450 \
+	 usr/lib/term/tab833-12 usr/lib/term/tab833 usr/lib/term/tabepson \
+	 usr/lib/term/tabitoh usr/lib/term/tabitoh12 usr/lib/term/tablpr \
+	 usr/lib/term/tabnec-t usr/lib/term/tabnec usr/lib/term/tabnec12 \
+	 usr/lib/term/tabnec25-t usr/lib/term/tabqume \
+	 usr/lib/term/tabqume12 usr/lib/term/tabx-ecs \
+	 usr/lib/term/tabx-ecs12 usr/lib/term/tabxerox \
+	 usr/lib/term/tabxerox12 usr/lib/term/tabtn300 usr/lib/term/tabcrt \
+	 usr/lib/term/tab300s usr/lib/term/tab300s-12 usr/lib/term/tabdtc \
+	 usr/lib/term/tabdtc12 usr/lib/term/tabipsi usr/lib/term/tabipsi12 \
+	 usr/lib/font/ftB usr/lib/font/ftBC usr/lib/font/ftC \
+	 usr/lib/font/ftCE usr/lib/font/ftCI usr/lib/font/ftCK \
+	 usr/lib/font/ftCS usr/lib/font/ftCW usr/lib/font/ftG \
+	 usr/lib/font/ftGI usr/lib/font/ftGM usr/lib/font/ftGR \
+	 usr/lib/font/ftI usr/lib/font/ftL usr/lib/font/ftLI \
+	 usr/lib/font/ftPA usr/lib/font/ftPB usr/lib/font/ftPI \
+	 usr/lib/font/ftR usr/lib/font/ftS usr/lib/font/ftSB \
+	 usr/lib/font/ftSI usr/lib/font/ftSM usr/lib/font/ftUD \
+	 usr/lib/font/ftXM usr/lib/font/ftH usr/lib/font/ftHI \
+	 usr/lib/font/ftHM usr/lib/font/ftFD usr/lib/tmac/tmac.an \
+	 usr/lib/tmac/tmac.an.new usr/lib/tmac/tmac.an6n \
+	 usr/lib/tmac/tmac.an6t usr/lib/tmac/tmac.s \
+	 usr/lib/tmac/tmac.scover usr/lib/tmac/tmac.sdisp \
+	 usr/lib/tmac/tmac.skeep usr/lib/tmac/tmac.srefs \
+	 usr/lib/tmac/tmac.e \
+	 usr/lib/spell usr/lib/dprog usr/lib/style1 usr/lib/style2 \
+	 usr/lib/style3 usr/lib/dict.d usr/lib/explain.d \
+	 usr/lib/lpd usr/lib/lpf \
+	 usr/dict/words usr/dict/american usr/dict/british usr/dict/stop \
+	 usr/dict/README usr/dict/special/4bsd usr/dict/special/math \
+	 usr/dict/hlist usr/dict/hlista usr/dict/hlistb usr/dict/hstop \
+	 usr/lib/px_header usr/lib/pi3.1strings usr/lib/how_pi usr/lib/how_pxp \
+	 usr/lib/libpc.a usr/lib/sendmail usr/lib/diff3 usr/lib/units \
+	 usr/lib/sccs.hf usr/lib/atrun \
+	 usr/lib/struct/structure usr/lib/struct/beautify
+do
+	#
+	# Say WHICH half failed.  The first version of this printed "not on
+	# the medium" for every failure, and the real cause was that the
+	# destination directory did not exist -- a message that sends the
+	# reader to the wrong machine is worse than no message.
+	#
+	#
+	#	No `!': 4.3BSD's test has no negation operator, and `[ ! -f x ]'
+	#	is a syntax error there -- which is how the first version of this
+	#	printed "get: !: not found" three times and then silently skipped
+	#	every copy.  `||' is the negation this shell has.
+	#
+	if [ -f /$i ]
+	then
+		#
+		# -p, and it is not tidiness: 4.3BSD's ld compares the archive's
+		# own mtime with the mtime of its __.SYMDEF table and warns
+		# "table of contents for archive is out of date" when they
+		# differ -- then does not pull anything out of the archive.  A
+		# plain cp stamps the copy with the current time while the
+		# members keep theirs, so libc.a arrived looking stale and
+		# every link failed with "Undefined: _exit".  Measured on an
+		# installed disk: cc, cpp, ccom, as and ld all ran, and the
+		# link died on exactly this.
+		#
+		cp -p /$i $i || echo "get: CANNOT INSTALL /$i -- the copy failed"
+	else
+		echo "get: note -- /$i is not on the medium"
+	fi
+done
+#
+# f77 and f1 are programs too, and f77pass1 with them.  Without the mode they
+# install as plain files and every invocation answers "Permission denied",
+# which is the same symptom the C toolchain had before this line existed.
+#
+chmod +x bin/cc lib/cpp lib/ccom bin/as bin/ld \
+	 usr/bin/f77 usr/lib/f77pass1 lib/f1 2>/dev/null
+#
+#	The print-spooler family's setgid bits.  lpr, lpq, lprm, lpc and lpd
+#	are installed 6711 root:daemon / 2711 bin:daemon by the release's
+#	usr.lib/lpr Makefile, and the bits are load-bearing: lpr writes the
+#	spool files in /usr/spool/lpd, which is group daemon, and lpd runs as
+#	that group.  A plain cp in the loops above leaves them 0755 owned by
+#	root:root, so /usr/bin/install is used here for the same reason it is
+#	for df, ps and iostat.  It runs after the toolchain loop because lpd
+#	is installed there, from /usr/lib on the medium.
+#
+if [ -f /usr/bin/install ]
+then
+	/usr/bin/install -c -m 6711 -g daemon -s /usr/ucb/lpr usr/ucb/lpr
+	/usr/bin/install -c -m 6711 -g daemon -s /usr/ucb/lpq usr/ucb/lpq
+	/usr/bin/install -c -m 6711 -g daemon -s /usr/ucb/lprm usr/ucb/lprm
+	/usr/bin/install -c -m 2711 -g daemon -s /etc/lpc etc/lpc
+	/usr/bin/install -c -m 6711 -g daemon -s /usr/lib/lpd usr/lib/lpd
+	#
+	# sendmail is 6755 root:kmem in the release's src/Makefile: setuid
+	# so any user may submit a message to it, setgid kmem for the
+	# statistics file.  The toolchain loop copied it as 0755; install
+	# is what can set both bits and the group.
+	#
+	if [ -f /usr/lib/sendmail ]
+	then
+		/usr/bin/install -c -m 6755 -g kmem -s /usr/lib/sendmail usr/lib/sendmail
+	fi
+	#
+	# at, atq and atrm are 4755 root:bin in usr.bin/at/Makefile: at
+	# writes the spool in /usr/spool/at, which is root's, and the
+	# other two read and remove entries there.  rdist is 4751
+	# root:bin in ucb/rdist/Makefile -- the remote server mode reads
+	# files a user may not.  Plain cp in the loops above leaves them
+	# 0755 and at fails "Permission denied" on the spool file.
+	#
+	if [ -f /usr/bin/at ]
+	then
+		/usr/bin/install -c -m 4755 -s /usr/bin/at usr/bin/at
+		/usr/bin/install -c -m 4755 -s /usr/bin/atq usr/bin/atq
+		/usr/bin/install -c -m 4755 -s /usr/bin/atrm usr/bin/atrm
+	fi
+	if [ -f /usr/ucb/rdist ]
+	then
+		/usr/bin/install -c -m 4751 -s /usr/ucb/rdist usr/ucb/rdist
+	fi
+else
+	echo "get: note -- /usr/bin/install is not on the medium; lpr, lpq, lprm, lpc and lpd are NOT setgid daemon, and sendmail is NOT setuid"
+fi
+
+#
+# The three that live in /etc, and not as a matter of taste: shutdown(8)
+# execs "/etc/halt" and "/etc/reboot" by name, and /etc/rc runs "fsck -p"
+# with /etc on PATH.  A copy in /bin would be a different system's layout and
+# would leave those three looking for files that are not there.
+#
+# They are copied from /etc on the medium, which is where the medium keeps
+# them -- see progdir() in run.sh.
+#
+#
+# savecore is /etc/savecore because /etc/rc calls it by that name, exactly
+# as 4.3BSD's rc does -- and because it has to run before swapon -a, which
+# is a line in /etc/rc and not somewhere a user could put it.
+#
+# shutdown and umount are here too, and this is upstream's layout rather
+# than a preference: 4.3BSD's etc/Makefile installs shutdown at
+# /etc/shutdown (4750 root:operator) and umount at /etc/umount.  Both work
+# from /bin as well, so nothing was broken -- but a system whose layout
+# differs from the release's for no reason is a system where the
+# documentation and the disk disagree.
+#
+for i in halt reboot fsck shutdown umount getty savecore
+do
+	if cp /etc/$i etc/$i
+	then
+		chmod +x etc/$i
+	else
+		echo "get: note -- /etc/$i is not on the medium"
+	fi
+done
+
+#
+# /etc.  fstab and rc are written rather than copied, because they name this
+# machine: an fstab that still says /dev/wd0a on a disk installed as wd1
+# would mount nothing at the next boot.
+#
+echo "get: /etc"
+#
+# Everything /etc on the medium carries except get itself (the installer)
+# and fstab and remote, which are written below because they name this
+# machine.  services was missing from this list until an installed system
+# could not run ftp: getservbyname("ftp", "tcp") needs /etc/services, and
+# ftp reported "ftp/tcp: unknown service" on a disk that looked complete.
+# A file the medium has and the disk does not is the kind of gap that only
+# shows up in the one program that needs it, so the list is now checked
+# against the medium rather than remembered.
+#
+#
+# mtab is empty on the medium and on a fresh installation, and it exists so
+# that mount(8) has a table to read: with no /etc/mtab it prints nothing at
+# all and gives no reason, which reads as "mount is broken" rather than
+# "nothing is recorded".
+#
+# utmp is empty for the same kind of reason, and it is here because of what
+# its ABSENCE does.  who(1) checks the fopen and says "who: cannot read
+# /etc/utmp"; w(1) does not -- the release assumes the file is always there,
+# which on a VAX it is -- so it handed a null FILE to fread and died with a
+# memory fault at address 0.  Both are 4.3BSD's own behaviour on a system
+# whose installer forgot the file, and both are fixed by the file existing.
+# login(8) fills it in as sessions start; until then it holds no entries.
+#
+ETC="disktab group hosts motd passwd protocols rc rc.local services shells ttys remote mtab gettytab printcap utmp"
+for i in $ETC
+do
+	cp /etc/$i etc/$i || echo "get: note -- /etc/$i is not on the medium"
+done
+
+#
+# dumpdates, EMPTY.  dump(8) opens /etc/dumpdates at start-up even when
+# -u is not given, and when the file is absent inititimes() returns
+# early and leaves idatev NULL -- the next ITITERATE faults at address
+# 0.  Measured on the installed disk: `dump 0f /tmp/rd /dev/rwd1a'
+# printed "/etc/dumpdates: No such file or directory" and died with
+# "page fault at pc 40000245, address 0, pid 47 (dump) killed".  With an
+# empty file the same command runs.  A 4.3BSD system has the empty file
+# (dump writes it with -u); the release's installer makes it.
+#
+cp /dev/null etc/dumpdates
+
+#
+# COLON-SEPARATED, as 4.3BSD's fstab is and as this libc's getfsent(3)
+# requires: fstab.c splits on ':' and nothing else, so a tab-separated
+# line parses as no entry at all.  swapon -a then found no swap and
+# exited 0, and fsck -p checked nothing -- both quietly.  The fields are
+#
+#	spec:file:type:freq:passno
+#
+# and the swap line has no mount point (it is never mounted).
+#
+# Root's pass number is 0: fsck -p preens every rw entry, and on 4.3BSD it
+# can check root because the kernel mounts it read-only first.  This port
+# mounts root read-write in main() and never remounts, so preening root
+# would check a live file system -- measured, the guest's fsck "corrected"
+# the root it was running from and the boot stopped at "RUN fsck MANUALLY".
+#
+cat >etc/fstab <<EOF
+/dev/${disk}a:/:rw:0:0
+/dev/${disk}b::sw::
+EOF
+
+#
+# /dev.  MAKEDEV writes the nodes this kernel actually has; running it here
+# rather than copying the medium's /dev is 4.3BSD's way, and it means the
+# installed /dev matches the kernel in the disk's own vmunix rather than the
+# medium's.
+#
+#
+# /sys, WHICH IS A SYMLINK ON EVERY 4.3BSD SYSTEM.
+#
+#	setup.txt, step 1:
+#
+#		ln -s usr/src/sys sys	(make a symbolic link to the system
+#					 source)
+#
+#	and two Makefiles here name it by absolute path: etc/fsck compiles
+#	/sys/sys/ufs_subr.c and /sys/sys/ufs_tables.c, the same files the
+#	kernel is built from, so the checker and the kernel cannot drift.
+#
+#	Without the link, opendir("/sys/sys") fails -- and the make on this
+#	disk died there, inside srchdir's error path, rather than printing
+#	the message it was about to print.  That crash is fixed in the
+#	port's make overlay; the link is what should never have been
+#	missing, and with it the failure does not arise at all.
+#
+#
+# libl.a is a LINK to libln.a, as the release installs it, and -ll is
+# how diction and atc ask for it.  A copy would work for the linker and
+# then drift from the archive it is supposed to be.
+#
+ln -s libln.a usr/lib/libl.a 2>/dev/null || \
+	cp usr/lib/libln.a usr/lib/libl.a 2>/dev/null || \
+	echo "get: note -- could not make /usr/lib/libl.a"
+
+#
+# usr/dict, BECAUSE spell's Makefile INSTALLS INTO IT AND ITS OWN
+# PREREQUISITE LIVES THERE.
+#
+#	usr.bin/spell has
+#
+#		hlist: /usr/dict/words spellin
+#		install ... words ${DESTDIR}/usr/dict/words
+#
+#	-- the word list is both what spell runs on and what spell installs.
+#	On a VAX it was there because the previous release put it there; on a
+#	first install, without the directory, the install has nowhere to put
+#	it and `make -k' answers "Don't know how to make /usr/dict/words".
+#	That is a bootstrap the two-pass structure cannot solve by itself.
+#
+#	The directory only.  The word list arrives when spell is built and
+#	installed, which is the release's own ordering.
+#
+echo "get: /usr/dict"
+mkdir usr/dict 2>/dev/null || \
+	echo "get: note -- usr/dict already exists"
+
+#
+# THE usr.lib ARCHIVES: libtermlib, libcurses, libmp, libplot and the
+# sixteen plot device libraries.
+#
+#	Named by the build's own Makefiles -- "ld:-ltermlib: cannot open" and
+#	twenty-one more -- and they are the libraries a 4.3BSD system has, so
+#	a disk without them cannot relink more(1) or bc(1), let alone build
+#	the programs that use them.
+#
+#	DISCOVERED, NOT LISTED.  The set depends on what libplot's sixteen
+#	subdirectories produce, and a second list here would be the drifting
+#	copy this installer has already been bitten by twice.  Anything in
+#	/usr/lib whose name starts with lib and ends in .a, except the ones
+#	the toolchain loop above already handled, is copied.
+#
+echo "get: the usr.lib archives"
+ULN=0
+for i in /usr/lib/lib*.a
+do
+	[ -f "$i" ] || continue
+	case "$i" in
+	/usr/lib/libc.a|/usr/lib/libm.a|/usr/lib/libg.a) continue ;;
+	/usr/lib/libF77.a|/usr/lib/libI77.a) continue ;;
+	#
+	#	And no PROFILED variant: -l cannot name one, and one beside
+	#	its unprofiled twin makes the linker's choice ambiguous.
+	#
+	/usr/lib/*_p.a) continue ;;
+	esac
+	if cp -p "$i" usr/lib/ 2>/dev/null; then
+		#
+		#	INDEX IT.  The release indexes an archive at install
+		#	time, and a copy of an archive whose __.SYMDEF is
+		#	missing links as if it were empty -- with a warning
+		#	that reads like a note.  ranlib is on the medium (it
+		#	is in the toolchain) and it is this machine's own.
+		#
+		ranlib usr/lib/`echo $i | sed -e 's|.*/||'` 2>/dev/null
+		ULN=`expr $ULN + 1`
+	else
+		echo "get: note -- could not install $i"
+	fi
+done
+echo "get: $ULN usr.lib archive(s) installed"
+
+#
+# And the two names that are LINKS on a 4.3BSD system, not archives.
+#
+#	libtermlib.a is libtermcap.a under its older name, and libl.a is
+#	libln.a -- both made by the release's own install rules and both
+#	named by a Makefile's -l flag.
+#
+ln -s libtermcap.a usr/lib/libtermlib.a 2>/dev/null || \
+	cp usr/lib/libtermcap.a usr/lib/libtermlib.a 2>/dev/null
+
+echo "get: /sys"
+ln -s usr/src/sys sys || echo "get: note -- could not make /sys"
+
+echo "get: /dev"
+cp /dev/MAKEDEV dev/MAKEDEV
+chmod +x dev/MAKEDEV
+cd dev
+if ./MAKEDEV
+then
+	:
+else
+	echo "get: MAKEDEV failed"
+	cd ..
+	exit 1
+fi
+cd ..
+
+#
+# 4.3BSD's get makes an empty dev/MAKEDEV.local here, because its MAKEDEV
+# sources it for site-specific nodes.  This MAKEDEV does not -- it names the
+# nodes in a case statement, so there is nothing to source.  And there is no
+# /dev/null to copy from: this kernel has no null driver, and a node for a
+# device that is not there is a worse answer than its absence.
+#
+
+echo "get: done"
+exit 0

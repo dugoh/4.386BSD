@@ -15,10 +15,61 @@ static char sccsid[] = "@(#)w.c	5.10 (Berkeley) 1/1/03";
 #endif not lint
 
 /*
+ * w -- an overlay of 4.3BSD's ucb/w.c, for this machine.
+ *
+ *	The release's file is at 4.3BSD-Quasijarus/ucb/w.c and stays
+ *	untouched.  This copy differs only in the regions marked "PORT:"
+ *	below, and tools/check_w_overlay.py fails the gate if anything else
+ *	drifts:
+ *
+ *	1. The namelist, which loses the six VAX swap and user-page-table
+ *	   symbols this machine does not have, and gains "_usave".
+ *
+ *	2. readpr(), which read a process's u area through the VAX page
+ *	   tables and /dev/mem, and fell back to /dev/drum for a swapped-out
+ *	   process.  This machine keeps every process's u area in a kernel
+ *	   array, usave[p_ndx], which swtchto() copies in and out; so it is
+ *	   a symbol plus an index, read through /dev/kmem.  ps's getu() is
+ *	   the same difference for the same reason.
+ *
+ *	3. getargs(), which reconstructed argv from the user stack in a page
+ *	   pmap chose -- a page the kernel does not record.  It now takes the
+ *	   release's OWN fallback, the one it already used whenever the read
+ *	   failed: return the command name.  So the "what" column names the
+ *	   program and not its arguments.
+ *
+ *	4. vstodb(), panic() and min(), which turned a VAX u_smap into a swap
+ *	   block for getargs()'s swap path.  Deleted rather than left dead,
+ *	   because nothing can reach them now.
+ *
+ *	5. The "Up" union, which padded struct user to the VAX u area's
+ *	   NBPG*UPAGES so it could be filled a page at a time.  One struct
+ *	   user copied out of usave[] needs to be a struct user.
+ *
+ *	6. The load-average print in main(), where the release formats a
+ *	   double array element through printf("%.2f", avenrun[i]) and this
+ *	   compiler miscompiles the variable subscript: measured on the
+ *	   target as "load average: 0.02, (,/.)), 0.01".  Scaled to
+ *	   hundredths and printed as integers, which is the same text.
+ *
+ *	Everything else -- the utmp walk, the idle column, uptime, the
+ *	jobtime sums, the tty pgrp match, the formats -- is the release's,
+ *	character for character.
+ *
+ *	What is lost is the argument list, and only that.  On a machine where
+ *	nothing could read the load average before, w is worth more than the
+ *	arguments are.
+ */
+
+/*
  * w - print system status (who and what)
  *
  * This program is similar to the systat command on Tenex/Tops 10/20
- * It needs read permission on /dev/mem, /dev/kmem, and /dev/drum.
+ *
+ * PORT: the release adds that it needs read permission on /dev/mem,
+ * /dev/kmem and /dev/drum.  This machine's u areas are in the kernel array
+ * usave[] and there is no swap device, so /dev/kmem is the only device w
+ * opens.
  */
 #include <sys/param.h>
 #include <nlist.h>
@@ -30,7 +81,15 @@ static char sccsid[] = "@(#)w.c	5.10 (Berkeley) 1/1/03";
 #include <sys/user.h>
 #include <sys/proc.h>
 #include <sys/ioctl.h>
+/*
+ *	The release's next include is <machine/pte.h>, for the struct pte and
+ *	struct hpte that readpr() walks the VAX user page table with.  This
+ *	machine's pte.h has neither -- one field, no bits -- and nothing here
+ *	needs it, so the include is the VAX branch's alone.
+ */
+#ifndef i386
 #include <machine/pte.h>
+#endif
 #include <sys/vm.h>
 #include <sys/tty.h>
 
@@ -63,6 +122,26 @@ struct	nlist nl[] = {
 #define	X_BOOTTIME	1
 	{ "_proc" },
 #define	X_PROC		2
+	/*
+	 * PORT: the release's next six entries are _swapdev, _Usrptmap,
+	 * _usrpt, _nswap, _dmmin and _dmmax -- the swap area's parameters and
+	 * the user page table that readpr() walked.  This machine has none of
+	 * them; ps's overlay drops the same class.
+	 *
+	 * PORT: _usave is what replaces that walk: one struct user per
+	 * process, indexed by p_ndx.  See the note at the top of the file.
+	 *
+	 * PORT: the blank entry at the end is still the end of the array, and
+	 * nlist(3) still stops there.  In THIS file that is the only blank
+	 * name, so upstream's blank-in-the-middle defect -- the one ps's
+	 * overlay had to fix at entry 12 of 30 -- cannot be reached here.
+	 */
+#ifdef i386
+	{ "_nproc" },
+#define	X_NPROC		3
+	{ "_usave" },
+#define	X_USAVE		4
+#else
 	{ "_swapdev" },
 #define	X_SWAPDEV	3
 	{ "_Usrptmap" },
@@ -77,6 +156,7 @@ struct	nlist nl[] = {
 #define	X_DMMIN		8
 	{ "_dmmax" },
 #define	X_DMMAX		9
+#endif
 	{ "" },
 };
 
@@ -84,10 +164,17 @@ FILE	*ps;
 FILE	*ut;
 FILE	*bootfd;
 int	kmem;
+/*
+ *	The release's global fd's and swap parameters.  readpr() needs none of
+ *	them here: the u area comes out of usave[] through /dev/kmem and there
+ *	is no swap area.
+ */
+#ifndef i386
 int	mem;
-int	swap;			/* /dev/kmem, mem, and swap */
+int	swap;
 int	nswap;
 int	dmmin, dmmax;
+#endif
 dev_t	tty;
 int	uid;
 char	doing[520];		/* process attached to terminal */
@@ -124,11 +211,28 @@ time_t	uptime;			/* time of last reboot & elapsed time since */
 int	np;			/* number of processes currently active */
 struct	utmp utmp;
 struct	proc mproc;
+/*
+ * PORT: the release pads struct user out to the VAX u area's size -- one
+ * NBPG per UPAGES -- because it fills the buffer a virtual page at a time.
+ * Here the u area arrives in a single read from usave[], so the pad has
+ * nothing to be the size of, and neither NBPG nor UPAGES is defined for this
+ * machine's headers anyway.
+ */
+/*
+ *	The release pads struct user to the VAX u area -- NBPG*UPAGES bytes --
+ *	because it fills that buffer one virtual page at a time.  Here the u
+ *	area arrives in a single read from usave[], so what is needed is a
+ *	struct user and nothing else.
+ */
+#ifdef i386
+struct	user up;
+#else
 union {
 	struct user U_up;
 	char	pad[NBPG][UPAGES];
 } Up;
 #define	up	Up.U_up
+#endif
 
 main(argc, argv)
 	char **argv;
@@ -257,12 +361,50 @@ main(argc, argv)
 		printf(",  load average:");
 		lseek(kmem, (long)nl[X_AVENRUN].n_value, 0);
 		read(kmem, avenrun, sizeof(avenrun));
+		/*
+		 * PORT: integer arithmetic and constant subscripts.
+		 *
+		 * The release's loop is
+		 *
+		 *	for (i = 0; ...; i++)
+		 *		printf(" %.2f", avenrun[i]);
+		 *
+		 * and this compiler gets it wrong: measured on the target,
+		 *
+		 *	load average: 0.02, (,/.)), 0.01
+		 *
+		 * -- the first and last elements right and the middle one
+		 * garbage, which is the shape of the double-array subscript
+		 * defect vm_sched.c's loadav() already documents ("a variable
+		 * subscript on a double array is miscompiled: `loadav(avg,10)'
+		 * from zero produced 0.0, 0.165 and 0.0").  Constant
+		 * subscripts are compiled correctly, which is why the two ends
+		 * survive here.
+		 *
+		 * Scaling to hundredths and printing with %d avoids the double
+		 * through printf as well, the way machdep.c's loadavtest()
+		 * compares its averages as integers.  The text is unchanged --
+		 * "%d.%02d" gives "0.02", the same string "%.2f" does.
+		 */
+#ifdef i386
+		{
+			int a0, a1, a2;
+
+			a0 = (int)(avenrun[0] * 100.0);
+			a1 = (int)(avenrun[1] * 100.0);
+			a2 = (int)(avenrun[2] * 100.0);
+			printf(" %d.%02d, %d.%02d, %d.%02d\n",
+			    a0 / 100, a0 % 100, a1 / 100, a1 % 100,
+			    a2 / 100, a2 % 100);
+		}
+#else
 		for (i = 0; i < (sizeof(avenrun)/sizeof(avenrun[0])); i++) {
 			if (i > 0)
 				printf(",");
 			printf(" %.2f", avenrun[i]);
 		}
 		printf("\n");
+#endif
 		if (firstchar == 'u')	/* if this was uptime(1), finished */
 			exit(0);
 
@@ -486,6 +628,119 @@ prtat(time)
  */
 readpr()
 {
+#ifdef i386
+	int pn;
+	int nobind = 0;
+
+	/*
+	 * PORT: the release opens /dev/mem and /dev/drum here, reads the swap
+	 * device's size and its dmap limits out of the kernel, and keeps
+	 * Usrptmap/usrpt for the page-table walk below.  This machine has
+	 * none of those symbols and no swap area -- ps's overlay says the
+	 * same of its own swap path -- so all that is left is the proc table.
+	 */
+	lseek(kmem, (long)nl[X_NPROC].n_value, 0);
+	read(kmem, &nproc, sizeof(nproc));
+	pr = (struct pr *)calloc(nproc, sizeof (struct pr));
+	np = 0;
+	lseek(kmem, (long)nl[X_PROC].n_value, 0);
+	read(kmem, &aproc, sizeof(aproc));
+	for (pn=0; pn<nproc; pn++) {
+		lseek(kmem, (int)(aproc + pn), 0);
+		read(kmem, &mproc, sizeof mproc);
+		/* decide if it's an interesting process */
+		if (mproc.p_stat==0 || mproc.p_stat==SZOMB 
+		    || mproc.p_stat==SSTOP || mproc.p_pgrp==0)
+			continue;
+		/*
+		 * PORT: find and read in the user structure.
+		 *
+		 * The release branches on SLOAD and then reads the u area
+		 * either from /dev/drum or through the user page table, one
+		 * physical page at a time.  This machine has exactly one place
+		 * to look: usave[p_ndx], the kernel array that swtchto()
+		 * copies the running u to and from, and that usave_new()
+		 * initialises for a fresh process.
+		 *
+		 * sizeof (struct user) is the kernel's own stride for that
+		 * array -- both sides are compiled from sys/h/user.h -- so the
+		 * index arithmetic is exact rather than an estimate.
+		 *
+		 * A process that is not SLOAD has no usave[] entry either, and
+		 * the release would have gone to the swap device; here it is
+		 * skipped.
+		 */
+		if ((mproc.p_flag & SLOAD) == 0)
+			continue;
+		lseek(kmem, (long)(nl[X_USAVE].n_value
+		    + (off_t)mproc.p_ndx * sizeof (struct user)), 0);
+		if (read(kmem, (char *)&up, sizeof up) != sizeof up)
+			continue;
+		/*
+		 * PORT: prove the read landed on the process it was meant for.
+		 *
+		 * The address is a symbol plus an index times a size, and both
+		 * the symbol and the size come from outside this program --
+		 * from /vmunix and from the headers it was built with.  Get
+		 * either wrong and the read still succeeds, returning somebody
+		 * else's u area, which would print a plausible and completely
+		 * false table of users, terminals and times.
+		 *
+		 * usave_new() sets u_procp to the proc the slot belongs to, so
+		 * the u area names its own slot.  Anything else is a layout
+		 * this program does not understand, and skipping it is the
+		 * only honest answer.
+		 */
+		if (up.u_procp != aproc + pn) {
+			nobind++;
+			continue;
+		}
+
+		if (up.u_ttyp == NULL)
+			continue;
+
+		/* only include a process whose tty has a pgrp which matchs its own */
+		lseek(kmem, (long)up.u_ttyp, 0);
+		if (read(kmem, &ttyent, sizeof(ttyent)) != sizeof(ttyent))
+			continue;
+		if (ttyent.t_pgrp != mproc.p_pgrp)
+			continue;
+
+		/* save the interesting parts */
+		pr[np].w_pid = mproc.p_pid;
+		pr[np].w_flag = mproc.p_flag;
+		pr[np].w_size = mproc.p_dsize + mproc.p_ssize;
+		pr[np].w_igintr = (((int)up.u_signal[2]==1) +
+		    2*((int)up.u_signal[2]>1) + 3*((int)up.u_signal[3]==1)) +
+		    6*((int)up.u_signal[3]>1);
+		pr[np].w_time =
+		    up.u_ru.ru_utime.tv_sec + up.u_ru.ru_stime.tv_sec;
+		pr[np].w_ctime =
+		    up.u_cru.ru_utime.tv_sec + up.u_cru.ru_stime.tv_sec;
+		pr[np].w_tty = up.u_ttyd;
+		pr[np].w_uid = mproc.p_uid;
+		up.u_comm[14] = 0;	/* Bug: This bombs next field. */
+		strcpy(pr[np].w_comm, up.u_comm);
+		/*
+		 * Get args if there's a chance we'll print it.
+		 * Cant just save pointer: getargs returns static place.
+		 * Cant use strcpyn: that crock blank pads.
+		 */
+		pr[np].w_args[0] = 0;
+		strcatn(pr[np].w_args,getargs(&pr[np]),ARGWIDTH);
+		if (pr[np].w_args[0]==0 || pr[np].w_args[0]=='-' && pr[np].w_args[1]<=' ' || pr[np].w_args[0] == '?') {
+			strcat(pr[np].w_args, " (");
+			strcat(pr[np].w_args, pr[np].w_comm);
+			strcat(pr[np].w_args, ")");
+		}
+		np++;
+	}
+
+	if (nobind)
+		fprintf(stderr,
+		    "w: %d process u areas did not name their own proc\n",
+		    nobind);
+#else
 	int pn, mf, addr, c;
 	int szpt, pfnum, i;
 	struct pte *Usrptma, *usrpt, *pte, apte;
@@ -604,16 +859,27 @@ cont:
 		}
 		np++;
 	}
+#endif
 }
 
 /*
  * getargs: given a pointer to a proc structure, this looks at the swap area
  * and tries to reconstruct the arguments. This is straight out of ps.
+ *
+ * PORT: this machine records neither.  The argument list lives on the user
+ * stack, in a page pmap chose, and the kernel keeps no pointer to it -- ps's
+ * overlay says the same and prints u_comm for the same reason.  The release's
+ * own fallback for an argument list it cannot read is exactly the line below,
+ * and it is reached here every time rather than only on a failed read.
  */
 char *
 getargs(p)
 	struct pr *p;
 {
+#ifdef i386
+
+	return (p->w_comm);
+#else
 	int c, addr, nbad;
 	static int abuf[CLSIZE*NBPG/sizeof(int)];
 	struct pte pagetbl[NPTEPG];
@@ -672,8 +938,21 @@ getargs(p)
 		}
 	}
 	return (p->w_comm);
+#endif
 }
 
+/*
+ *	THE THREE FUNCTIONS THE i386 BUILD DELETED, restored for the VAX.
+ *
+ *	vstodb() turned a VAX u_smap into a swap block for getargs()'s swap
+ *	path; panic() and min() are its helpers.  Nothing on this machine
+ *	can reach them -- there is no swap area and getargs() takes the
+ *	release's own "return the command name" fallback -- so deleting them
+ *	was right for the i386 branch and wrong for the file, which now has
+ *	to be both programs.  They are dead code for i386 and the only
+ *	implementation for the VAX, which is exactly what #ifndef is for.
+ */
+#ifndef i386
 /*
  * Given a base/size pair in virtual swap area,
  * return a physical base/size pair which is the
@@ -716,3 +995,4 @@ min(a, b)
 
 	return (a < b ? a : b);
 }
+#endif

@@ -916,6 +916,9 @@ direnter(ip, ndp)
 	 */
 	bp = blkatoff(dp, ndp->ni_offset, (char **)&dirbuf);
 	if (bp == 0) {
+		/* TEMPORARY DIAGNOSTIC */
+		printf("direnter: blkatoff failed, off %d count %d u_error %d\n",
+		    (int)ndp->ni_offset, ndp->ni_count, (int)u.u_error);
 		iput(dp);
 		return (u.u_error);
 	}
@@ -959,6 +962,10 @@ direnter(ip, ndp)
 		ep = (struct direct *)((char *)ep + dsize);
 	}
 	bcopy((caddr_t)&ndp->ni_dent, (caddr_t)ep, (u_int)newentrysize);
+	/*
+	 *	bwrite() calls brelse(), so the buffer is back on a free list
+	 *	after it returns -- reading bp here would be a use after free.
+	 */
 	bwrite(bp);
 	dp->i_flag |= IUPD|ICHG;
 	if (ndp->ni_endoff && ndp->ni_endoff < dp->i_size)

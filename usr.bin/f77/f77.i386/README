@@ -1,0 +1,51 @@
+f77.i386 -- the Fortran front end and driver, for the i386 target.
+
+Provenance: a copy of 4.3BSD-Quasijarus's usr.bin/f77/f77.vax, made by
+tools/mkf77i386.py.  The release tree stays untouched and builds the ORACLE
+-- the stock VAX f77 whose output every question about this port is answered
+from -- so nothing here may be edited by pointing back at it.
+
+WHAT IS CHANGED, and nothing else:
+
+  f77pass1/vax.c     -> f77pass1/i386.c     (renamed, VAX body INTACT)
+  f77pass1/vaxx.c    -> f77pass1/i386x.c    (renamed, VAX body INTACT)
+  include/machdefs.h                        (TARGET guard, size asserts)
+  include/defines.h                         (#define I386 8)
+  f77pass1/conv.h                           (the WRONG MACHINE guard)
+  f77pass1/Makefile                         (-DTARGET=I386, new file names)
+
+WHERE THIS SITS.  F1 (the front end builds for TARGET=I386) is the whole of
+this tree's job today.  i386.c still emits VAX assembly; making it assemble,
+then making it run, then making it compute correctly are F2, F3 and F4 in
+AFORTPLAN1 §6.  Do not "fix the obvious mnemonics" here without reading F2's
+ordering argument first: the plan separates "does it assemble" from "is it
+right" deliberately, and the separation is what keeps a failure from having
+two possible causes.
+
+THE DRIVER (f77/) IS PORTED, AND F6 IS DONE.  drivedefs.h accepts
+HERE==I386/TARGET==I386/FAMILY==PCC, names /usr/lib/f77pass1 and /lib/f1 as
+the two passes, and leaves PASS2OPT undefined because this port has no c2.
+The exit line AFORTPLAN1 sets for F6 is in the gate:
+
+	CHECK OK: f77 compiles and links a two-file program on an installed disk
+
+which is `f77test` booting with /usr/bin/f77 installed from toolchain.list,
+compiling two sources in one command, running the result and checking its
+formatted record as text.
+
+(This paragraph used to say the driver refused to compile for anything but
+the VAX and that F6 was waiting.  It was true when it was written and went
+stale when F6 landed; nothing here read the gate, so nothing noticed.)
+
+WHAT THE HAND LINK IN runner.sh IS STILL FOR.  Not because the driver is
+missing -- because of WHERE the i386 build happens.  The build guest is a
+VAX, and an f77 driver is an i386 program that cannot run there.  So the
+cross build feeds VAX-built f77pass1 and f1 straight into as and ld, and the
+driver is exercised separately, on a machine that can run it.
+
+THE ABI IT WILL BE BUILT AGAINST is F77ABI.md at the top of this repo.  Read
+that before changing a number here.
+
+WHAT IS STILL VAX-SHAPED IN machdefs.h, and which phase changes it, is listed
+in a table in that file.  The values are unchanged from the VAX so that the
+diff against f77.vax/ is exactly the guard plus the notes.

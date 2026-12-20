@@ -1,0 +1,288 @@
+#!/bin/sh -
+#
+# 4.3BSD-Quasijarus/i386 release-making script.
+#
+# This file is freely redistributable.
+#
+#	@(#)get	4.28 (Berkeley) 9/7/99
+#
+
+# Shell script to build a mini-root file system in preparation for building
+# a distribution tape.  The file system created here is image copied onto
+# tape, then image copied onto disk as the "first" step in a cold boot of
+# 4.3 systems.
+
+if [ `pwd` = '/' ]
+then
+	echo You just '(almost)' destroyed the root
+	exit
+fi
+cp /vmunix vmunix
+
+# create necessary directories
+DIRLIST="bin dev etc a tmp usr usr/bin usr/ucb"
+rm -rf $DIRLIST
+mkdir $DIRLIST
+
+ETC="disktab disklabel diskpart dump fsck ifconfig init mknod mount newfs \
+	restore rrestore umount route passwd group"
+for i in $ETC; do
+	cp /etc/$i etc/$i
+done
+#
+# ftp looks up "ftp/tcp" with getservbyname(), which reads /etc/services,
+# and a missing service file reports itself as "ftp/tcp: unknown service" --
+# a network tool that cannot connect on a disk that otherwise looks whole.
+#
+for i in services protocols hosts; do
+	cp /etc/$i etc/$i
+done
+
+BIN="[ cat cp dd echo expr ls mkdir mv ln rcp rm sh stty sync ed awk make \
+	mt chmod test sed tar"
+for i in $BIN; do
+	cp /bin/$i bin/$i
+done
+ln bin/stty bin/STTY
+
+cp /usr/bin/tr usr/bin/tr
+cp /usr/ucb/compress usr/ucb/compress
+ln usr/ucb/compress usr/ucb/uncompress
+ln usr/ucb/compress usr/ucb/zcat
+cp /usr/ucb/ftp usr/ucb/ftp
+
+cat >.profile <<'EOF'
+echo 'erase ^?, kill ^U, intr ^C'
+stty dec
+PATH=/etc:/bin:/usr/ucb:/usr/bin:.
+export PATH
+HOME=/
+export HOME
+export TERM
+EOF
+
+cat >etc/fstab <<EOF
+/dev/wd0a:/a:xx:1:1
+/dev/wd1a:/a:xx:1:1
+/dev/wd2a:/a:xx:1:1
+/dev/wd3a:/a:xx:1:1
+EOF
+
+#
+# xtr -- the installer the miniroot runs, the VAX miniroot's /xtr.  It is
+# written here, the way sys/vaxdist/get writes the VAX's, because it is a
+# property of this medium and nothing on a finished system runs it.
+#
+# The kit stands in for the VAX tape.  A file is read by name, whether it
+# comes from an FTP server (kit=ftp:<host>[:<port>]:<dir>) or a kit disk
+# (kit=disk:<device>), and streamed straight into restore: the dump is the
+# whole root, so the target needs no scratch file system.  Under QEMU's
+# -net user the host is 10.0.2.2 and no route is needed; a real network
+# addresses the host directly.
+#
+# The kit split is done with awk, into a small file that is dot-sourced:
+# this sh has no ${var#pat} and no $(( )), and a `read' with a redirection
+# on the command is illegal io -- but awk is on the miniroot and the dot
+# builtin reads assignments, so the split needs no new program.
+#
+cat >xtr <<'EOF'
+: ${disk?'Usage: disk=wd0 type=xt2190root kit=ftp:10.0.2.2:/0c-i386 xtr'}
+: ${type?'Usage: disk=wd0 type=xt2190root kit=ftp:10.0.2.2:/0c-i386 xtr'}
+: ${kit?'Usage: disk=wd0 type=xt2190root kit=ftp:10.0.2.2:/0c-i386 xtr'}
+
+echo 'Label the disk'
+disklabel -w -r /dev/r${disk}c ${type}
+if [ $? != 0 ]
+then
+	echo 'xtr: disklabel failed'
+	exit 1
+fi
+
+echo 'Build root file system'
+newfs /dev/${disk}a
+if [ $? != 0 ]
+then
+	echo 'xtr: newfs failed'
+	exit 1
+fi
+sync
+echo 'Check the file system'
+fsck /dev/r${disk}a
+mount /dev/${disk}a /a
+if [ $? != 0 ]
+then
+	echo 'xtr: mount failed'
+	exit 1
+fi
+cd /a
+
+echo "$kit" > /tmp/xtr.kit
+awk -F: '
+$1 == "ftp" {
+	print "kithost=" $2
+	if (NF > 3) {
+		print "kitport=" $3
+		print "kitdir=" $4
+	} else {
+		print "kitport="
+		print "kitdir=" $3
+	}
+}
+$1 == "disk" {
+	print "kitdev=" $2
+}
+' /tmp/xtr.kit > /tmp/xtr.vars
+. /tmp/xtr.vars
+
+case "$kit" in
+ftp:*)
+	kittarget=$kithost
+	if [ "x$kitport" != "x" ]
+	then
+		kittarget="$kithost $kitport"
+	fi
+	echo 'Restore the dump image of the root'
+	ftp -n -b -u anonymous -w x@y -p -o ${kitdir}/rootdump.Z $kittarget | \
+		uncompress | restore rf -
+	if [ $? != 0 ]
+	then
+		echo 'xtr: restore failed'
+		cd /; umount /dev/${disk}a
+		exit 1
+	fi
+	;;
+disk:*)
+	echo 'Mount the kit disk'
+	mkdir /kit
+	mount ${kitdev} /kit
+	if [ $? != 0 ]
+	then
+		echo "xtr: cannot mount ${kitdev}"
+		cd /; umount /dev/${disk}a
+		exit 1
+	fi
+	echo 'Restore the dump image of the root'
+	uncompress < /kit/rootdump.Z | restore rf -
+	if [ $? != 0 ]
+	then
+		echo 'xtr: restore failed'
+		cd /; umount /kit; umount /dev/${disk}a
+		exit 1
+	fi
+	;;
+*)
+	echo "xtr: kit=$kit: not ftp:<host>[:<port>]:<dir> or disk:<device>"
+	cd /; umount /dev/${disk}a
+	exit 1
+	;;
+esac
+
+#
+# The /usr and the two source tarballs: the VAX tape's files 4, 5 and 6.
+# 4.3BSD runs them in single user after the reboot (setup.txt step 8: newfs
+# and mount /usr, tar usr.tar, mkdir src/sys, tar srcsys, tar src, ln -s
+# usr/src/sys sys).  This machine's released layout has one root file
+# system, so there is no partition to newfs and mount: the three tarballs
+# are unpacked into the restored root's /usr and /usr/src.  rootdump is the
+# whole root on this layout, so the files may already be there; tar xpf
+# over them writes the same bytes again.
+#
+# A kit that lacks one of the tarballs: on the disk kit it is noted and
+# skipped (the root alone may be all a particular kit carries); on FTP the
+# fetch and unpack fail and xtr stops, because a half-written tree is worse
+# than a clear failure.
+#
+for d in usr/src usr/src/sys
+do
+	if [ ! -d /a/$d ]
+	then
+		mkdir /a/$d
+	fi
+done
+for f in usr.tar.Z srcsys.tar.Z src.tar.Z
+do
+	case "$f" in
+	usr.tar.Z)	dir=/a/usr ;;
+	srcsys.tar.Z)	dir=/a/usr/src/sys ;;
+	src.tar.Z)	dir=/a/usr/src ;;
+	esac
+	echo "Extract $f"
+	case "$kit" in
+	ftp:*)
+		ftp -n -b -u anonymous -w x@y -p -o ${kitdir}/$f $kittarget | \
+			uncompress | ( cd $dir ; tar xpf - )
+		if [ $? != 0 ]
+		then
+			echo "xtr: $f did not extract"
+			cd /; umount /dev/${disk}a
+			exit 1
+		fi
+		;;
+	disk:*)
+		if [ -f /kit/$f ]
+		then
+			uncompress < /kit/$f | ( cd $dir ; tar xpf - )
+			if [ $? != 0 ]
+			then
+				echo "xtr: $f did not extract"
+				cd /; umount /kit; umount /dev/${disk}a
+				exit 1
+			fi
+		else
+			echo "xtr: note -- /kit/$f is not in the kit"
+		fi
+		;;
+	esac
+done
+case "$kit" in
+disk:*)
+	umount /kit
+	;;
+esac
+
+#
+# /sys, the symbolic link setup.txt step 8 makes.  A restored root that
+# came from an installed disk already has it; rm then ln makes it right
+# either way.
+#
+rm -f /a/sys
+ln -s usr/src/sys /a/sys 2>/dev/null
+
+#
+# The root restored carries the fstab of the machine the kit was made on;
+# the swap partition is this disk's b, and its root entry keeps pass 0
+# (this port mounts root read-write and never remounts, so fsck -p must
+# not preen it).
+#
+cat >/a/etc/fstab <<FSTAB
+/dev/${disk}a:/:rw:0:0
+/dev/${disk}b::sw::
+FSTAB
+
+cd /
+sync
+umount /dev/${disk}a
+sync
+fsck /dev/r${disk}a
+echo 'Root filesystem extracted'
+echo
+case "$disk" in
+wd0) fwdev=HDA0 ;;
+wd1) fwdev=HDA1 ;;
+wd2) fwdev=HDB0 ;;
+wd3) fwdev=HDB1 ;;
+esac
+if [ "x$fwdev" != "x" ]
+then
+	echo "Boot the new root from the console: BOOT $fwdev"
+fi
+EOF
+chmod +x xtr
+
+rm -rf dev; mkdir dev
+cp /dev/MAKEDEV dev
+chmod +x dev/MAKEDEV
+cd dev
+./MAKEDEV
+cd ..
+sync

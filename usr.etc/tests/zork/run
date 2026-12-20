@@ -1,0 +1,62 @@
+#
+#	ZORK-RUN -- play the game, and then BUILD it here and play that.
+#
+#	Two programs, from two independent production paths:
+#
+#	  /zork/dungeon      linked on the VAX by the cross build, from the
+#	                     VAX-built passes driven by hand
+#	  /tmp/zb/dungeon    built HERE, on the i386 machine, by /usr/bin/f77
+#	                     -- the driver a user actually types
+#
+#	The second is the one that answers "how do I build this": the driver, on
+#	the machine, over all 33 sources, in ONE command.  The first stays
+#	because it is free, and because two binaries from the same text should
+#	print the same console -- so a difference between them is evidence of a
+#	code-generation fault rather than of the game.
+#
+#	THE GAME OPENS ITS TEXT BASE BY A RELATIVE NAME -- the build rewrites
+#	upstream's absolute /usr/share/games/dungeon/ prefix away -- so both
+#	runs happen with the working directory holding dindx.dat.  That is why
+#	`cd /zork' comes before anything else and is never left.
+#
+#	THE MOVES ARE CHOSEN TO BE CHECKABLE AND SHORT.  `open mailbox' proves
+#	the parser and the object table; `north' proves room movement; `score'
+#	proves the move counter and the formatted output.  `read leaflet' is
+#	deliberately NOT here: its text is long enough to page, the pager eats
+#	an input line, and the run then depends on how many lines the pager
+#	chose -- measured, and it made the sequence non-deterministic.
+#
+#	NO grep -q ON THIS MEDIUM, and no printf.  The judgement is made on the
+#	host from this log; the guest's job is to run the game and say so.
+#
+echo ZORK-RUN-START
+cd /zork || exit 1
+
+echo "=== zork: the cross-built binary ==="
+./dungeon < /zork/zin
+echo "ZORK-RUN-STATUS $?"
+
+echo "=== zork: built here by /usr/bin/f77 ==="
+#
+#	THE BUILD SCRIPT IS THE AUTHORITY ON WHETHER THE SOURCES ARRIVED.
+#
+#	This first counted them: `ls /zork/*.for | wc -l'.  That printed
+#	NOTHING, because `wc' is not on this medium at all -- it is in no
+#	install list -- so the pipeline's output was an empty string and the
+#	`-lt 33' test then misfired and declared the sources missing while 33
+#	of them sat in /zork.  ZORK-SRC-COUNT with nothing after it in the log
+#	is what that looked like.
+#
+#	zorkbuild.sh already counts them properly and says so, with `expr',
+#	which IS here, and refuses with a named error if the count is wrong.
+#	So there is nothing to check twice.
+#
+SRCDIR=/zork sh /zork/zorkbuild.sh driver /tmp/zb
+if [ -f /tmp/zb/dungeon ]; then
+	echo "ZORK-DRIVER-BUILT"
+	/tmp/zb/dungeon < /zork/zin
+	echo "ZORK-DRIVER-STATUS $?"
+else
+	echo "ZORK-DRIVER-NOBINARY"
+fi
+echo ZORK-END

@@ -90,6 +90,46 @@ static	int pcbpf;
 getu(mproc)
         register struct proc *mproc;
 {
+#ifdef i386
+	/*
+	 *	PORT: this machine has no per-process u area in page tables.
+	 *
+	 *	The release reads one through Usrptma -> pte -> /dev/mem, and
+	 *	a swapped-out one from /dev/drum.  Here every process's u area
+	 *	IS the kernel array usave[p_ndx], which swtchto() copies in
+	 *	and out, and there is no swap; so it is a symbol plus an
+	 *	index read through /dev/kmem.  ps(1) and w(1) read it the same
+	 *	way, and for the same reason.
+	 *
+	 *	The argument list is not reachable -- it is on the user stack
+	 *	in a page pmap chose -- so argaddr stays 0 and getcmd() uses
+	 *	u_comm, the release's own fallback.
+	 */
+	static struct nlist usave[] = {
+		{ "_usave" },
+		{ "" }
+	};
+	long loc;
+
+	if ((mproc->p_flag & SLOAD) == 0)
+		return (0);
+	if (usave[0].n_type == 0 &&
+	    (nlist("/vmunix", usave) < 0 || usave[0].n_type == 0)) {
+		error("namelist: _usave not found");
+		return (0);
+	}
+	loc = (long)(usave[0].n_value + (off_t)mproc->p_ndx *
+	    sizeof (struct user));
+	klseek(kmem, loc, L_SET);
+	if (read(kmem, (char *)&user.user, sizeof (struct user)) !=
+	    sizeof (struct user)) {
+		error("cant read u for pid %d", mproc->p_pid);
+		return (0);
+	}
+	argaddr = 0;
+	pcbpf = 0;
+	return (1);
+#else
         struct pte *pteaddr, apte;
         struct pte arguutl[UPAGES+CLSIZE];
         register int i;
@@ -137,6 +177,7 @@ getu(mproc)
                 }
         }
         return (1);
+#endif /* i386 */
 }
 
 klseek(fd, loc, off)

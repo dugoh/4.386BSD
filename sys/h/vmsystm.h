@@ -11,7 +11,13 @@
  */
 
 #ifdef KERNEL
-int	freemem;		/* remaining blocks of free memory */
+int	freemem;		/* free PHYSICAL pages; vmmeter() keeps it */
+/*
+ *	And the kernel's own malloc arena is a different quantity with its
+ *	own counter: kmemfreemem (kmem.c).  They were one name once, which
+ *	made M_NOWAIT and the swapper read each other's numbers.
+ */
+extern int kmemfreemem;		/* free pages in the kernel malloc arena */
 int	avefree;		/* moving average of remaining free blocks */
 int	avefree30;		/* 30 sec (avefree is 5 sec) moving average */
 int	deficit;		/* estimate of needs of new swapped in procs */

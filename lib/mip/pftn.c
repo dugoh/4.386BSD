@@ -333,6 +333,25 @@ defid( q, class ) register NODE *q; register int class; {
 	else switch( class ){
 
 	case AUTO:
+		/*
+		 *	Never place an automatic inside the x87 scratch band.
+		 *
+		 *	FPREG_RESERVE is the deepest of those slots.  The clamp
+		 *	is HERE rather than at the start of a function because a
+		 *	function's start is not a place this file controls: the
+		 *	grammar saves autooff at the opening brace and restores
+		 *	it at the closing one, and the restore runs AFTER
+		 *	ftnend() has set the reserve -- so a value set there is
+		 *	overwritten by the time the next function's declarations
+		 *	are seen.  Measured: ftnend reported autooff=1024 six
+		 *	times while every allocation still started at 96.
+		 *
+		 *	Clamping at the point of use cannot be undone by
+		 *	anyone, and it covers every path that allocates an
+		 *	automatic.
+		 */
+		if( autooff < FPREG_RESERVE )
+			autooff = FPREG_RESERVE;
 		(void) oalloc( p, &autooff );
 		break;
 	case STATIC:
@@ -420,7 +439,25 @@ ftnend(){ /* end of function */
 		}
 	psavbc = &asavbc[0];
 	paramno = 0;
-	autooff = AUTOINIT;
+	/*
+	 *	AUTOMATICS START BELOW THE x87 SCRATCH SLOTS.
+	 *
+	 *	This was AUTOINIT -- 12 bytes, just below the saved registers --
+	 *	and it handed automatics out straight through -64..-128(%ebp),
+	 *	which is where fpregaddr() and fpreg_cw() keep the x87 scratch
+	 *	slots.  They are not in maxoff, because PCC hands them out by
+	 *	register number rather than through the temporary allocator, so
+	 *	nothing here knew they were there.  A double expression in a
+	 *	function with enough automatics had both written to the same
+	 *	eight bytes; the first time that was found, in libm's drem, the
+	 *	workaround was to move the arithmetic to another function.
+	 *
+	 *	FPREG_RESERVE is the deepest of those slots, so starting here
+	 *	leaves the band empty.  The frame grows with it: maxoff is the
+	 *	maximum of the offsets actually handed out, so a reserved band
+	 *	becomes a larger frame rather than an automatic below %esp.
+	 */
+	autooff = FPREG_RESERVE;
 	minrvar = regvar = MAXRVAR;
 	reached = 1;
 	swx = 0;
@@ -1424,8 +1461,30 @@ nidcl( p ) NODE *p; { /* handle unitialized declarations */
 		stabLCSYM = 0;
 		if (sz % sizeof (int))
 			sz += sizeof (int) - (sz % sizeof (int));
-		if (s->slevel > 1)
-			printf("	.lcomm	L%d,%d\n", s->offset, sz);
+		/*
+		 * The name must be formed the same way every reference to
+		 * a static local is, and that is LABFMT -- not "L%d".
+		 * On vax and tahoe LABFMT *is* "L%d", so this is the same
+		 * output on those machines.  On the i386 the label format
+		 * is "LLB%d" to keep code labels out of the same namespace
+		 * as data, and this line was the one place that did not
+		 * ask.  A static local was therefore defined as L14 and
+		 * referred to as LLB14: the linker reported an undefined
+		 * symbol, set rflag, and skipped common allocation.
+		 */
+		if (s->slevel > 1) {
+			char nambuf[32];
+
+			/*
+			 * Formed with sprintf for the same reason trees.c
+			 * does it that way: this compiler does not
+			 * concatenate adjacent string literals, so the
+			 * format has to be a complete string before it is
+			 * used.
+			 */
+			sprintf(nambuf, LABFMT, s->offset);
+			printf("	.lcomm	%s,%d\n", nambuf, sz);
+		}
 		else
 			printf("	.lcomm	%s,%d\n", exname(s->sname), sz);
 	}else if (class == EXTDEF)
@@ -1506,7 +1565,31 @@ tymerge( typ, idp ) NODE *typ, *idp; {
 	register i;
 	extern int eprint();
 
-	if( typ->in.op != TYPE ) cerror( "tymerge: arg 1" );
+	if( typ->in.op != TYPE ){
+		/*
+		 *	Says which argument is wrong, because the two possible
+		 *	answers point at different halves of the compiler.  The
+		 *	port's own ccom, given `int *p;', arrives here with a
+		 *	valid idp and typ == 18, which is the value of the MUL
+		 *	token in the grammar -- so the TYPE node was lost from
+		 *	the parser's value stack, not misread.
+		 *
+		 *	write(2), not printf: two earlier versions of this
+		 *	diagnostic -- printf to stdout, then fprintf to stderr
+		 *	-- produced no output at all, and this is a compiler
+		 *	whose stdio is one of the things under suspicion.
+		 */
+		extern int write();
+		char tbuf[64];
+		register int n;
+
+		sprintf( tbuf, "tymerge: arg 1 is %d, idp is %d\n",
+		    (int) typ, (int) idp );
+		for( n = 0; tbuf[n]; n++ )
+			;
+		write( 2, tbuf, n );
+		cerror( "tymerge: arg 1" );
+		}
 	if(idp == NIL ) return( NIL );
 
 # ifndef BUG1

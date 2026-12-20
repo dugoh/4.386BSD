@@ -18,8 +18,6 @@
 #
 CFLAGS=	-O
 LIBC=	/lib/libc.a
-C2=	/lib/c2
-INLINE=	/sys/machine/inline/inline
 SRCS=	af.c if.c input.c main.c output.c startup.c tables.c timer.c \
 	trace.c inet.c
 OBJS=	af.o if.o input.o main.o output.o startup.o tables.o timer.o \
@@ -31,12 +29,36 @@ all: routed
 routed:	${OBJS} ${LIBC}
 	${CC} -o $@ ${CFLAGS} ${OBJS}
 
-# The following can be deleted where not appropriate to use the kernel's
-# inline code expansions.
-.c.o:
-	${CC} -S ${CFLAGS} $*.c
-	${C2} $*.s | ${INLINE} | ${AS} -o $*.o
-	rm -f $*.s
+#
+#	THE VAX INLINE PASS IS DELETED HERE, AS THE RELEASE SAYS IT MAY BE.
+#
+#	Upstream carries a .c.o rule that pipes each object through two
+#	programs this machine does not have:
+#
+#		${CC} -S ${CFLAGS} $*.c
+#		${C2} $*.s | ${INLINE} | ${AS} -o $*.o
+#
+#	C2 is the VAX peephole optimiser and INLINE is /sys/machine/inline/
+#	inline -- a VAX-only pass that expands the kernel's inline functions
+#	(mfpr, mtpr and friends) into instruction sequences.  Neither exists
+#	on an i386, and neither has an equivalent: there is no inline
+#	expansion to do, because this port's header for those operations is
+#	macros over the instructions themselves.
+#
+#	The line above the rule upstream says "The following can be deleted
+#	where not appropriate to use the kernel's inline code expansions."
+#	This is that case, and deleting it leaves make's built-in .c.o rule,
+#	which runs ${CC} -c -- the same thing every other directory here
+#	uses.
+#
+#	What it cost to leave in: routed's build printed
+#
+#		sh: /lib/c2: not found
+#		sh: /sys/machine/inline/inline: not found
+#		*** Exit 1
+#
+#	for all ten objects, and the status still read 0.
+#
 
 clean: FRC
 	rm -f ${OBJS} core routed

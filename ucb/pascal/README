@@ -1,0 +1,49 @@
+pascal.i386 -- Berkeley Pascal's interpreter half for the i386 target.
+
+This directory is an OVERLAY on 4.3BSD-Quasijarus/ucb/pascal.  Files not
+listed here are the release's own and are supplied by the guest's tree;
+everything below replaces its release counterpart, and libpc lives beside
+this under usr/src/usr.lib/libpc.
+
+WHAT IS HERE, AND WHY:
+
+  src/piwhoami.h, src/align.h, src/objfmt.h
+	i386 machine arms beside the release's vax/mc68000/tahoe/pdp11 ones.
+	piwhoami adds ADDR32/DEC11 for i386.  align.h gives the VAX's own
+	scalar alignments with A_STRUCT 1 -- records must stay packed as on
+	the VAX.  objfmt.h sets START (USER_VA, 0x40000000) and HEADER_BYTES
+	(16384, the installed px_header size pi reads and embeds).
+
+  src/y.tab.c, src/y.tab.h
+	generated source: host eyacc (patched only for 64-bit hosts) from
+	src/pas.y followed by the release's own `ex - y.tab.c < src/gram'.
+	The i386 medium has no ex, and the cross build must not run a target
+	eyacc; shipping the parser keeps the build self-contained.
+
+  px/interp.c, px/int.c, px/vars.h
+	4.4BSD-Lite's portable interpreter (its own stack array), because
+	4.3BSD's px was assembled through ${MACHINE}.sed, /lib/c2 and the
+	pc2 inline pass -- none of which has an i386 counterpart.  The
+	VAX-only asm(".globl _loopaddr") becomes a C loopaddr(), since
+	int.c still passes it to inittrap and ccom drops asm() text.
+
+  px/machdep.h
+	i386 arm: 4-byte stack alignment, DEC11 push2/pop2 (a short occupies
+	a longword slot so later longs stay aligned), unaligned PCLONGVAL.
+	Written without #elif/#error: the target cpp predates both.
+
+  pxp/whoami.h
+	i386 arm for the pretty-printer, the same machine model as
+	src/piwhoami.h (ADDR32, DEC11).
+
+  pxp/, pi/, px/, utilities/, Makefile
+	port Makefiles: plain C, HOSTCC for the generator programs (opc,
+	version), parser.c or y.tab.c copied out of src to avoid make's
+	VPATH renaming, install -c (4.3BSD install moves by default).
+	pxp's parser is the shipped src/y.tab.c: the release's rule runs
+	eyacc and ex, neither of which the i386 target has.  utilities
+	installs how_pxp beside how_pi for pxp with no arguments.
+
+NOT PORTED YET, and deliberately absent: pc0 (native compiler) and
+utilities/pc2 need the kernel inline pass; pdx is a separate program
+and a debugger.  px_header, pmerge and pxp build and install.

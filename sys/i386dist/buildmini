@@ -1,0 +1,34 @@
+#!/bin/sh -
+#
+# 4.3BSD-Quasijarus/i386 release-making script.
+#
+# This file is freely redistributable.
+#
+#	@(#)buildmini	4.10 (Berkeley) 10/3/99
+#
+
+#
+# The miniroot lives on partition b of the release scratch disk (wd2, the
+# third ATA disk, attached as -hdc) and not on the installed root: the
+# installed disk has no spare partition and its swap is in use.  The
+# scratch disk has to have been labelled from the disktab's scratch entry
+# (disklabel -w -r /dev/rwd2c scratch) so that /dev/wd2b exists.
+#
+dist=/sys/i386dist
+disk=wd2
+miniroot=${disk}b
+minimnt=/tmp/mini
+
+PATH=/etc:/bin:/usr/ucb:/usr/bin
+export PATH
+
+date
+mkdir ${minimnt}
+newfs -s 6144 ${miniroot}
+fsck /dev/r${miniroot}
+mount /dev/${miniroot} ${minimnt}
+cd ${minimnt}; sh ${dist}/get
+cd /; sync
+umount /dev/${miniroot}
+fsck /dev/r${miniroot}
+date

@@ -23,8 +23,38 @@ y.tab.h: awk.g.o
 awk.h: y.tab.h
 	-cmp -s y.tab.h awk.h || cp y.tab.h awk.h
 
-token.c: awk.h
-	ex - < tokenscript
+#
+#	token.c FROM awk.h WITHOUT ex(1).
+#
+#	Upstream regenerates token.c with an ex script (`tokenscript': five
+#	substitutions on y.tab.h, write to temp, delete the old table out of
+#	token.c, read temp in).  awk.h is itself generated -- yacc writes
+#	y.tab.h and the rule above copies it -- so awk.h is always newer than
+#	the shipped token.c and this rule ALWAYS fires.  There is no
+#	configuration in which an awk build here avoids it.
+#
+#	This port has no ex.  So the five substitutions are one sed and the
+#	splice is one awk pass, in mktoken.sh beside this file:
+#
+#		sed -e 's/# *define *//' -e 's/^/"/' -e 's/ /", /' -e 's/$/,/'
+#
+#	is tokenscript's four `1,$s/.../' commands, in order, applied to
+#	every line -- and the splice is tokenscript's
+#	`/= *{$/+1,/^};$/-1d' followed by `-r temp'.
+#
+#	VERIFIED ON THE HOST by round trip: token.c's own table was turned
+#	back into a y.tab.h and mktoken.sh reproduced token.c BYTE FOR
+#	BYTE.  That is not the same as a real yacc header, but the shape
+#	(#define NAME VALUE per line) is the same and y.tab.h has nothing
+#	else in it.
+#
+#	A Makefile in this tree rather than an edit to the release's, for
+#	the reason every other overlay exists: 4.3BSD-Quasijarus is the thing
+#	the port is measured against, and a change to it cannot be told from
+#	a change to the measurement.
+#
+token.c: awk.h mktoken.sh
+	sh mktoken.sh y.tab.h
 
 profile: awk.g.o ${OBJS} mon.o
 	${CC} -p -i awk.g.o ${OBJS} mon.o -lm

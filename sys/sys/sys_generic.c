@@ -114,6 +114,7 @@ rwuio(uio, rw)
 	register struct file *fp;
 	register struct iovec *iov;
 	int i, count;
+	label_t lqsave;
 
 	GETF(fp, ((struct a *)u.u_ap)->fdes);
 	if ((fp->f_flag&(rw==UIO_READ ? FREAD : FWRITE)) == 0) {
@@ -136,15 +137,31 @@ rwuio(uio, rw)
 		iov++;
 	}
 	count = uio->uio_resid;
+	/*
+	 * Save and restore u_qsave around this setjmp, the way select() does
+	 * (see the lqsave there).  u_qsave is one slot per process and
+	 * syscall_dispatch() arms it for the whole call; leaving it pointing
+	 * at this frame after we return means the next sleep that jumps --
+	 * in the same call, or in a context that never re-armed it -- lands in
+	 * a frame that no longer exists, and the machine traps at
+	 * pc f000ff53 with a garbage label.
+	 *
+	 * Measured: fixing only copen() moved the fault here, which is how
+	 * this one was found.
+	 */
+	lqsave = u.u_qsave;
 	if (setjmp(&u.u_qsave)) {
+		u.u_qsave = lqsave;
 		if (uio->uio_resid == count) {
 			if ((u.u_sigintr & sigmask(u.u_procp->p_cursig)) != 0)
 				u.u_error = EINTR;
 			else
 				u.u_eosys = RESTARTSYS;
 		}
-	} else
+	} else {
 		u.u_error = (*fp->f_ops->fo_rw)(fp, rw, uio);
+		u.u_qsave = lqsave;
+	}
 	u.u_r.r_val1 = count - uio->uio_resid;
 }
 
@@ -249,10 +266,18 @@ ioctl()
 		u.u_error = fgetown(fp, (int *)data);
 		break;
 	default:
-		if (setjmp(&u.u_qsave))
+	{
+		label_t lq2;
+
+		lq2 = u.u_qsave;
+		if (setjmp(&u.u_qsave)) {
+			u.u_qsave = lq2;
 			u.u_error = EINTR;
-		else
+		} else {
 			u.u_error = (*fp->f_ops->fo_ioctl)(fp, com, data);
+			u.u_qsave = lq2;
+		}
+	}
 		/*
 		 * Copy any data to user, size was
 		 * already set and checked above.

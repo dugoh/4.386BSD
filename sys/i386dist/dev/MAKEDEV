@@ -1,0 +1,359 @@
+#!/bin/sh
+#
+# MAKEDEV -- make the device nodes this kernel actually has.
+#
+# 4.3BSD's own MAKEDEV (etc/MAKEDEV) creates a full /dev tree for a VAX with a
+# dozen disk and tape controllers.  This machine has one console, a serial
+# pair, a parallel port, the hard disk and the floppy -- so the node set is
+# shorter, and the majors are the positions in this kernel's bdevsw[] and
+# cdevsw[] (usr/src/sys/i386/conf.c), not the VAX ones:
+#
+#	block	0 wd	1 fd
+#	char	0 console	1 vga	2 we	3 com	4 lpt	5 rwd	6 null	7 mem
+#
+# A device number is major << 8 | minor, which is what mknod(8) takes.
+#
+# Deliberately absent: the tape drives.  mknod will
+# create any node you ask it to, but the point of this script is to create
+# the ones that will work.  A node for a driver that does not exist turns a
+# typo into ENXIO, and an ENXIO from a device that looks present is a far
+# worse hour than one from a device that is plainly absent.
+#
+# /dev/null used to be in that list, for the same honest reason: there was no
+# null driver.  There is one now (usr/src/sys/i386/null.c, character major 6),
+# because it is the file every shell script redirects to and its absence was
+# the first thing noticed about a freshly installed system.
+#
+# /dev/mem and /dev/kmem used to be in it too, for the same reason again, and
+# they are here now for a reason worth naming: route(8) opens /dev/kmem to
+# read the routing table, so `route -n' printed nothing at all.  On this
+# machine the two devices answer the same question -- the kernel runs at its
+# physical address -- but both names exist because programs ask for them by
+# name.  They are 0640 root:kmem, and that mode is the only access control
+# there is: mem.c checks no credential, exactly as vax/mem.c does not.
+#
+# Usage:  sh MAKEDEV [all] [nodes...]
+#	sh MAKEDEV		the standard set
+#	sh MAKEDEV all		the same
+#	sh MAKEDEV wd0a fd0a	pick specific nodes
+#
+# Run from inside /dev.
+#
+# Written with case and nothing else, on purpose.  Two rounds of this script
+# died on the machine before it was right: 4.3BSD's /bin/sh has no shell
+# functions ("syntax error at line 38: `(' unexpected") and no '[' builtin
+# ("[: not found"), the latter because a script may not assume /bin/test
+# exists -- on an install medium it may not yet.  case is part of the shell
+# itself, so it cannot be missing.
+#
+# And "set -- args" is refused too ("--: bad option(s)"), so the argument
+# reset is a plain "set args": this shell predates the convention.
+#
+#
+#	4.3BSD's own PATH (sys/vaxdist/rc).  /etc first because the
+#	privileged tools live there -- and this script now says /etc/mknod
+#	rather than trusting the search, which is what the release does.
+#
+PATH=/etc:/bin:/usr/ucb:/usr/bin
+export PATH
+
+case "$*" in
+"")
+	set all
+	;;
+esac
+
+for i
+do
+	case "$i" in
+	all|std)
+		set console tty pty0 pty1 tty00 tty01 lp lpa vga null mem kmem drum klog \
+		    wd0a wd0b wd0c wd0d wd0e wd0f wd0g wd0h \
+		    wd1a wd1b wd1c wd1d wd1e wd1f wd1g wd1h \
+		    wd2a wd2b wd2c wd2d wd2e wd2f wd2g wd2h \
+		    wd3a wd3b wd3c wd3d wd3e wd3f wd3g wd3h fd0a \
+		    rfd0a rfd0b rfd0c rfd0d rfd0e rfd0f rfd0g rfd0h \
+		    rfd1a rfd1b rfd1c rfd1d rfd1e rfd1f rfd1g rfd1h \
+		    rwd0a rwd0b rwd0c rwd0d rwd0e rwd0f rwd0g rwd0h \
+		    rwd1a rwd1b rwd1c rwd1d rwd1e rwd1f rwd1g rwd1h \
+		    rwd2a rwd2b rwd2c rwd2d rwd2e rwd2f rwd2g rwd2h \
+		    rwd3a rwd3b rwd3c rwd3d rwd3e rwd3f rwd3g rwd3h
+		break
+		;;
+	esac
+done
+
+for i
+do
+	case "$i" in
+
+	console)	typ=c; maj=0; min=0 ;;
+	tty)		typ=c; maj=9; min=0 ;;
+	#
+	# pty0 and pty1 -- the pseudo-terminal pairs.
+	#
+	#	Each "pty<N>" makes sixteen slaves and sixteen controllers:
+	#	/dev/ttyp0../dev/ttypf are character major 10 (the slave, what a
+	#	program under the pty opens) and /dev/ptyp0../dev/ptypf are
+	#	major 11 (the controller, what makes one).  pty1 continues at
+	#	minor 16, so the two together make NPTY 32, which is what
+	#	"pseudo-device pty 32" in KX386 asks for.
+	#
+	#	4.3BSD's own MAKEDEV does exactly this with two awk loops and
+	#	major 20/21; the majors move here because 2-9 are taken, and the
+	#	rest is the same naming, which programs expect: a pty's slave is
+	#	always "/dev/tty" + one letter, its controller "/dev/pty" + one.
+	#
+	pty0|pty1)
+		case "$i" in
+		pty0) base=0;  letter=p ;;
+		pty1) base=16; letter=q ;;
+		esac
+		n=0
+		while [ $n -lt 16 ]
+		do
+			#
+			# SIXTEEN DIGITS ARE A CASE STATEMENT, NOT A PROGRAM.
+			#
+			# This was `echo $n | awk '{ printf("%x", $1) }''.  It
+			# does not work: the install log carries "awk: syntax
+			# error near line 1" inside this loop, and this is the
+			# only awk call in that path.  Nothing downstream fails
+			# loudly, so the damage had to be read out of the disk.
+			# Parsing /dev in the installed image gives --
+			#
+			#	ttyp0 ptyp0  ttyp ptyp  ttyp2 ... ttypf
+			#
+			#	-- every node right but ONE, and not the first: n=1
+			#	produced an empty string where the digit belongs, so
+			#	the pair is named ttyp and ptyp.  The name awk objected
+			#	to is still not established, which is the argument for
+			#	the fix rather than against it.
+			#
+			# A wrong node name is worse than a missing one here.
+			# `chmod 666 tty$letter*' still matches it, so it looks
+			# like a pty; a login that picks the pty for minor 1 gets
+			# ttyp, which sh's colon-command check will not find, and
+			# the failure reads as a login bug rather than a /dev one.
+			#
+			# A case statement has no such failure mode.  It needs no
+			# external program, cannot be mis-parsed, and the sixteen
+			# answers are visible where they are used.  This script
+			# says so at the top -- "Written with case and nothing
+			# else, on purpose" -- and the awk line contradicted it.
+			#
+			case $n in
+			0)  hex=0 ;;	1)  hex=1 ;;	2)  hex=2 ;;	3)  hex=3 ;;
+			4)  hex=4 ;;	5)  hex=5 ;;	6)  hex=6 ;;	7)  hex=7 ;;
+			8)  hex=8 ;;	9)  hex=9 ;;	10) hex=a ;;	11) hex=b ;;
+			12) hex=c ;;	13) hex=d ;;	14) hex=e ;;	15) hex=f ;;
+			esac
+			/etc/mknod tty$letter$hex c 10 `expr $base + $n`
+			/etc/mknod pty$letter$hex c 11 `expr $base + $n`
+			n=`expr $n + 1`
+		done
+		chmod 666 tty$letter* pty$letter*
+		#
+		# continue, not break: this branch made its own nodes, and the
+		# loop's tail would try to mknod a device called "pty0" with
+		# no type.  The pty loop names its own nodes.
+		#
+		continue
+		;;
+	tty00)		typ=c; maj=3; min=0 ;;
+	tty01)		typ=c; maj=3; min=1 ;;
+	lp)		typ=c; maj=4; min=0 ;;
+	#
+	# lpa -- the parallel port polled, character major 13.  It is the
+	# same hardware as lp driven by 386BSD's lpa(4) without an interrupt;
+	# KX386 puts it on the monochrome port, 0x3bc, where a machine that
+	# has one finds it and one without reports it not present.
+	#
+	lpa)		typ=c; maj=13; min=0 ;;
+	#
+	# vga -- the text frame buffer, character major 1.
+	#
+	# It is here to be mmap(2)'d: 4.3BSD's mmap maps a character
+	# device's memory, and the display is the device that facility was
+	# written for.  Reading or writing the node is nodev; open(2) gives a
+	# descriptor and mmap(2) is the way in.
+	#
+	vga)		typ=c; maj=1; min=0 ;;
+	null)		typ=c; maj=6; min=0 ;;
+	mem)		typ=c; maj=7; min=0 ;;
+	kmem)		typ=c; maj=7; min=1 ;;
+
+	#
+	# drum -- the swap area, as a raw character device.
+	#
+	# ps(1) opens it unconditionally (openfiles(), "/dev/drum") and exits
+	# with a perror if the open fails, so without the name there is no ps
+	# on this machine at all -- which is how it was found.  Nobody else
+	# needs it: the kernel's own swapping never opens it by name.
+	#
+	# The minor is partition b of the root disk, which is where 4.3BSD
+	# puts swap and where this machine's label puts it too.  This kernel
+	# has no swap configured, so no process is ever marked not-resident
+	# and the device is never read; what matters is that the open
+	# succeeds and that the name means what it means on a real system.
+	#
+	drum)		typ=c; maj=5; min=1 ;;
+
+	#
+	# klog -- the kernel's message buffer, readable with `cat /dev/klog'.
+	#
+	klog)		typ=c; maj=8; min=0 ;;
+
+	#
+	# The whole disk and its partitions.  The partition letter is the last
+	# character of the name, by 4.3BSD's convention, and the unit number
+	# before it: the minor is (unit << 3) | partition, which is what
+	# wd.c's WDUNITSHIFT says and what its drive-select reads.
+	#
+	# Unit 1 matters: it is where an installation goes.  Without these
+	# nodes `newfs /dev/wd1a' has nothing to open, and the failure reads
+	# as "Hangup" rather than "no such device".
+	#
+	#
+	#	ALL EIGHT PARTITIONS, not a, b and c.
+	#
+	#	An RD54's label names eight -- pa# through ph# -- and the
+	#	driver addresses whatever d_npartitions says, so f, g and h
+	#	were usable and had no node.  A person who labelled a disk the
+	#	way disktab describes it found the extra partitions listed by
+	#	`disklabel' and unusable by `mount':
+	#
+	#		/dev/wd1f on /tmp: No such device
+	#
+	#	which reads as a driver fault and was a missing /dev entry.
+	#	The minor number is the partition index within the unit:
+	#	wd0a=0 .. wd0h=7, wd1a=8 .. wd1h=15.
+	#
+	wd0a)		typ=b; maj=0; min=0 ;;
+	wd0b)		typ=b; maj=0; min=1 ;;
+	wd0c)		typ=b; maj=0; min=2 ;;
+	wd0d)		typ=b; maj=0; min=3 ;;
+	wd0e)		typ=b; maj=0; min=4 ;;
+	wd0f)		typ=b; maj=0; min=5 ;;
+	wd0g)		typ=b; maj=0; min=6 ;;
+	wd0h)		typ=b; maj=0; min=7 ;;
+	wd1a)		typ=b; maj=0; min=8 ;;
+	wd1b)		typ=b; maj=0; min=9 ;;
+	wd1c)		typ=b; maj=0; min=10 ;;
+	wd1d)		typ=b; maj=0; min=11 ;;
+	wd1e)		typ=b; maj=0; min=12 ;;
+	wd1f)		typ=b; maj=0; min=13 ;;
+	wd1g)		typ=b; maj=0; min=14 ;;
+	wd1h)		typ=b; maj=0; min=15 ;;
+	#
+	# The secondary ATA channel.  The minor is still
+	# (unit << 3) | partition: wd2 is unit 2 and starts at 16, wd3
+	# is unit 3 and starts at 24.  These are the disk the release
+	# maker writes to (-hdc), not a boot disk.
+	#
+	wd2a)		typ=b; maj=0; min=16 ;;
+	wd2b)		typ=b; maj=0; min=17 ;;
+	wd2c)		typ=b; maj=0; min=18 ;;
+	wd2d)		typ=b; maj=0; min=19 ;;
+	wd2e)		typ=b; maj=0; min=20 ;;
+	wd2f)		typ=b; maj=0; min=21 ;;
+	wd2g)		typ=b; maj=0; min=22 ;;
+	wd2h)		typ=b; maj=0; min=23 ;;
+	wd3a)		typ=b; maj=0; min=24 ;;
+	wd3b)		typ=b; maj=0; min=25 ;;
+	wd3c)		typ=b; maj=0; min=26 ;;
+	wd3d)		typ=b; maj=0; min=27 ;;
+	wd3e)		typ=b; maj=0; min=28 ;;
+	wd3f)		typ=b; maj=0; min=29 ;;
+	wd3g)		typ=b; maj=0; min=30 ;;
+	wd3h)		typ=b; maj=0; min=31 ;;
+	fd0a)		typ=b; maj=1; min=0 ;;
+
+	#
+	# The raw disks: character major 5, same minor as the block name.
+	# newfs, fsck and bad144 address these -- they write sectors directly
+	# because they are creating or repairing the file system the buffer
+	# cache would otherwise be caching.
+	#
+#
+	# Every partition of every drive, the same set the block names cover.
+	# rwd0b and rwd0c were missing, so `disklabel -r /dev/rwd0c' said
+	# "No such file or directory" on an installed system -- naming a disk
+	# that was there.  A raw name that exists for a but not for c is not
+	# a subset worth having; it is the whole device or nothing.
+	#
+	rwd0a)		typ=c; maj=5; min=0 ;;
+	rwd0b)		typ=c; maj=5; min=1 ;;
+	rwd0c)		typ=c; maj=5; min=2 ;;
+	rwd0d)		typ=c; maj=5; min=3 ;;
+	rwd0e)		typ=c; maj=5; min=4 ;;
+	rwd0f)		typ=c; maj=5; min=5 ;;
+	rwd0g)		typ=c; maj=5; min=6 ;;
+	rwd0h)		typ=c; maj=5; min=7 ;;
+	rwd1a)		typ=c; maj=5; min=8 ;;
+	rwd1b)		typ=c; maj=5; min=9 ;;
+	rwd1c)		typ=c; maj=5; min=10 ;;
+	rwd1d)		typ=c; maj=5; min=11 ;;
+	rwd1e)		typ=c; maj=5; min=12 ;;
+	rwd1f)		typ=c; maj=5; min=13 ;;
+	rwd1g)		typ=c; maj=5; min=14 ;;
+	rwd1h)		typ=c; maj=5; min=15 ;;
+	rwd2a)		typ=c; maj=5; min=16 ;;
+	rwd2b)		typ=c; maj=5; min=17 ;;
+	rwd2c)		typ=c; maj=5; min=18 ;;
+	rwd2d)		typ=c; maj=5; min=19 ;;
+	rwd2e)		typ=c; maj=5; min=20 ;;
+	rwd2f)		typ=c; maj=5; min=21 ;;
+	rwd2g)		typ=c; maj=5; min=22 ;;
+	rwd2h)		typ=c; maj=5; min=23 ;;
+	rwd3a)		typ=c; maj=5; min=24 ;;
+	rwd3b)		typ=c; maj=5; min=25 ;;
+	rwd3c)		typ=c; maj=5; min=26 ;;
+	rwd3d)		typ=c; maj=5; min=27 ;;
+	rwd3e)		typ=c; maj=5; min=28 ;;
+	rwd3f)		typ=c; maj=5; min=29 ;;
+	rwd3g)		typ=c; maj=5; min=30 ;;
+	rwd3h)		typ=c; maj=5; min=31 ;;
+
+	#
+	# The raw floppy: character major 12, same minor as the block name
+	# ((unit << 3) | partition).  newfs, fsck, disklabel -r and dd open
+	# these to address the medium itself; the fd driver's raw read and
+	# write (fdread/fdwrite in fd.c) follow wd_physio's shape.
+	#
+	rfd0a)		typ=c; maj=12; min=0 ;;
+	rfd0b)		typ=c; maj=12; min=1 ;;
+	rfd0c)		typ=c; maj=12; min=2 ;;
+	rfd0d)		typ=c; maj=12; min=3 ;;
+	rfd0e)		typ=c; maj=12; min=4 ;;
+	rfd0f)		typ=c; maj=12; min=5 ;;
+	rfd0g)		typ=c; maj=12; min=6 ;;
+	rfd0h)		typ=c; maj=12; min=7 ;;
+	rfd1a)		typ=c; maj=12; min=8 ;;
+	rfd1b)		typ=c; maj=12; min=9 ;;
+	rfd1c)		typ=c; maj=12; min=10 ;;
+	rfd1d)		typ=c; maj=12; min=11 ;;
+	rfd1e)		typ=c; maj=12; min=12 ;;
+	rfd1f)		typ=c; maj=12; min=13 ;;
+	rfd1g)		typ=c; maj=12; min=14 ;;
+	rfd1h)		typ=c; maj=12; min=15 ;;
+
+	*)
+		echo "MAKEDEV: $i: no such device" >&2
+		exit 1
+		;;
+	esac
+
+	rm -f "$i"
+	#
+	# /etc/mknod, NOT mknod.  mknod lives in /etc on a 4.3BSD system --
+	# it is one of the privileged tools -- and this script ships on the
+	# medium, where PATH may point at an installed disk whose /etc is not
+	# the one this is running from.  Naming the absolute path is exactly
+	# what 4.3BSD's own MAKEDEV does (`/etc/mknod console c 0 0'), and
+	# it removes the question of which mknod is found.
+	#
+	/etc/mknod "$i" "$typ" "$maj" "$min" && chmod 666 "$i" || \
+		echo "MAKEDEV: could not create $i" >&2
+done
+exit 0

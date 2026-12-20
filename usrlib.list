@@ -1,0 +1,67 @@
+#
+# The usr.lib libraries the commands link against.
+#
+#	<directory under /usr/src/usr.lib>
+#
+# WHY THIS IS A LIST AND NOT FOUR LINES IN FOUR SCRIPTS.
+#
+#	Each of these directories is built by its own Makefile, in the
+#	release's own tree, because their shapes differ and none of them is
+#	"a directory of C files that make up one archive":
+#
+#		libtermlib	builds termcap.a, installs it as libtermcap.a
+#				and links libtermlib.a to it
+#		libcurses	builds libcurses.a and its _p variant
+#		libmp		libmp.a, the multiple-precision arithmetic
+#				bc(1) and dc(1) link
+#		libplot		SIXTEEN archives, one per device, each built
+#				in its own subdirectory
+#
+#	So `make' in the directory is the only faithful driver, and what it
+#	leaves behind is discovered rather than predicted: whatever *.a
+#	appears in the tree is collected.
+#
+#	The list exists because FOUR scripts need the same answer:
+#
+#		runner.sh	build them on the VAX build guest
+#		postcommit.sh	stage what came back on the tape
+#		vax386/run.sh	plant them at /usr/lib on the medium
+#		usr/src/etc.dist/etc/get	install them on the target
+#
+#	Four copies of a list is how the userland drifted twice, so it is
+#	one file.  Adding a library is one row.
+#
+#	WHAT NEEDS THEM, measured from one pass-B run:
+#
+#		-ltermlib  10	x	-lcurses   4
+#		-ltermcap   6	x	-lplot     6
+#		-lmp        6
+#
+#	-- twenty-two links that died with "cannot open".  Those Makefiles
+#	are naming the libraries a 4.3BSD system has, and this port did not
+#	build any of them.
+#
+libtermlib
+libcurses
+libmp
+#
+# libdbm, AND WHY IT IS HERE RATHER THAN IN usrlib.absent.
+#
+#	Four programs in the userland link -ldbm: vacation, sendmail, ucb's
+#	msgs, and awk's pr program.  Two of those are in this port's build,
+#	so `ld:-ldbm: cannot open' was failing them -- and the ACL said
+#	"libdbm is not built; its users are not in this port", which was
+#	true when it was written and stopped being true when vacation was
+#	added.
+#
+#	THE TWO LISTS DISAGREED AND NOTHING SAID SO.  That is the reason
+#	check_objects' link-name check exists now: it compares what the
+#	Makefiles ask for against what is built or explained, and an
+#	explanation that has gone stale is invisible unless something reads
+#	it.  It was this list that turned out to be wrong.
+#
+#	20 KB of C, no machine-specific parts.  The same one-word addition
+#	libz needed.
+#
+libdbm
+libplot

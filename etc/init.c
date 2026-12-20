@@ -63,6 +63,54 @@ long	lseek();
 struct	sigvec rvec = { reset, sigmask(SIGHUP), 0 };
 
 
+#ifdef i386
+/*
+ * The environment init's children get.
+ *
+ * 4.3BSD's init inherits its environment from the kernel, which passes an
+ * empty one, and relies on login(1) to build a real one for each session.
+ * This machine has no getty and no login -- init's console shell is the only
+ * shell there is -- so nothing set HOME, PATH or TERM and every program that
+ * read $HOME got a null: tip(1) died in vinit() on
+ * "strcpy(file, value(HOME))" with a page fault at address 0, and sh's
+ * login-shell logic, which single() asks for by passing "-" as argv[0], had
+ * no $HOME/.profile to read.
+ *
+ * Setting `environ' once in main() is what makes every path see it: single()
+ * and runcom() use execl(), which passes environ by definition, while
+ * execit() builds its own vector.  Both now point at this one array.
+ *
+ * The strings are copied at run time rather than written as a string-literal
+ * initializer.  The reason once given here -- that this toolchain does not
+ * emit string literals inside an initializer list correctly -- is FALSE:
+ * HISTORY disproves it under "FIXED (nothing was broken): string literals in
+ * initializer lists work".  The copying is left as it is because it works,
+ * and changing it would buy nothing.
+ *
+ * When getty and login exist, this is where they take over: init should exec
+ * getty for each /etc/ttys line and getty should exec login with the
+ * environment from /etc/passwd.  Until then this is the honest stand-in.
+ */
+static char	envhome[32];
+static char	envpath[64];
+static char	envterm[32];
+static char	*initenv[4];
+
+setinitenv()
+{
+	extern char **environ;
+
+	strcpy(envhome, "HOME=/root");
+	strcpy(envpath, "PATH=/bin:/usr/bin:/sbin:/usr/sbin");
+	strcpy(envterm, "TERM=dumb");
+	initenv[0] = envhome;
+	initenv[1] = envpath;
+	initenv[2] = envterm;
+	initenv[3] = 0;
+	environ = initenv;
+}
+#endif
+
 #if defined(vax) || defined(tahoe)
 main()
 {
@@ -77,6 +125,9 @@ main(argc, argv)
 #endif
 	int howto, oldhowto;
 
+#ifdef i386
+	setinitenv();
+#endif
 	time0 = time(0);
 #if defined(vax) || defined(tahoe)
 	howto = r11;
@@ -574,11 +625,39 @@ execit(s, arg)
 	char *s;
 	char *arg;	/* last argument on line */
 {
+#ifdef i386
+	char *argv[NARGS], args[ARGLEN];
+#else
 	char *argv[NARGS], args[ARGLEN], *envp[1];
+#endif
+
+	/*
+	 * The children get an environment.
+	 *
+	 * 4.3BSD's init passes envp[0] = 0 and relies on login(1) to set HOME,
+	 * PATH, TERM and SHELL for a real session.  This machine has no getty
+	 * and no login -- init's console shell is the only shell there is --
+	 * so nothing ever set them, and every program that reads $HOME got a
+	 * null: tip(1) dies in vinit() on strcpy(file, value(HOME)) with a
+	 * page fault at address 0, and sh's login-shell logic, which is told
+	 * by argv[1] = "-" above to read $HOME/.profile, had nowhere to look.
+	 *
+	 * The strings are copied at run time rather than given as a string
+	 * literal array.  The original reason -- that this toolchain does not
+	 * emit string literals inside an initializer list correctly -- is
+	 * FALSE; see the note at the top of this function, and HISTORY under
+	 * "FIXED (nothing was broken): string literals in initializer lists".
+	 *
+	 * When getty and login exist, this is where they take over: init
+	 * should exec getty, and getty should exec login with a proper
+	 * environment per /etc/passwd.  Until then this is the honest
+	 * stand-in for both.
+	 */
 	register char *sp = s;
 	register char *ap = args;
 	register char c;
 	register int i;
+
 
 	/*
 	 * First we have to set up the argument vector.
@@ -607,8 +686,12 @@ done:
 	argv[1] = "-";
 	argv[i+1] = arg;
 	argv[i+2] = 0;
+#ifdef i386
+	execve(argv[0], &argv[1], initenv);
+#else
 	envp[0] = 0;
 	execve(argv[0], &argv[1], envp);
+#endif
 	/* report failure of exec */
 	syslog(LOG_ERR, "%s: %m", argv[0]);
 	closelog();

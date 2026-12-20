@@ -215,7 +215,13 @@ expstr(s)
 	sort();
 }
 
-static
+/*
+ *	PORT: argcmp is not static.  It is declared `int argcmp();' at the
+ *	top of this file (line 45) and the sort() macro passes it to qsort;
+ *	a `static' definition after that declaration is a
+ *	static-after-nonstatic conflict this port's pcc rejects.  The VAX
+ *	compiler accepted the pair.
+ */
 argcmp(a1, a2)
 	char **a1, **a2;
 {

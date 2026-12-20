@@ -17,12 +17,14 @@
 %token	DEVICE
 %token	DISK
 %token	DRIVE
+%token	DRQ
 %token	DST
 %token	DUMPS
 %token	EQUALS
 %token	FLAGS
 %token	HZ
 %token	IDENT
+%token	IRQ
 %token	MACHINE
 %token	MAJOR
 %token	MASTER
@@ -33,6 +35,7 @@
 %token	ON
 %token	OPTIONS
 %token	MAKEOPTIONS
+%token	PORT
 %token	PRIORITY
 %token	PSEUDO_DEVICE
 %token	ROOT
@@ -125,6 +128,9 @@ Config_spec:
 		} else if (!strcmp($2, "tahoe")) {
 			machine = MACHINE_TAHOE;
 			machinename = "tahoe";
+		} else if (!strcmp($2, "i386")) {
+			machine = MACHINE_I386;
+			machinename = "i386";
 		} else
 			yyerror("Unknown machine type");
 	      } |
@@ -467,7 +473,13 @@ Info:
 			yyerror("can't specify slave--not to master");
 		} |
 	FLAGS NUMBER
-	      = { cur.d_flags = $2; };
+	      = { cur.d_flags = $2; } |
+	PORT NUMBER
+	      = { cur.d_portn = $2; } |
+	IRQ NUMBER
+	      = { cur.d_irq = $2; } |
+	DRQ NUMBER
+	      = { cur.d_drq = $2; };
 
 Int_spec:
 	VECTOR Id_list
@@ -705,6 +717,9 @@ init_dev(dp)
 	dp->d_conn = 0;
 	dp->d_vec = 0;
 	dp->d_addr = dp->d_pri = dp->d_flags = dp->d_dk = 0;
+	dp->d_portn = 0;
+	dp->d_irq = -1;
+	dp->d_drq = -1;
 	dp->d_slave = dp->d_drive = dp->d_unit = UNKNOWN;
 }
 
@@ -729,6 +744,11 @@ check_nexus(dev, num)
 	case MACHINE_TAHOE:
 		if (!eq(dev->d_name, "vba")) 
 			yyerror("only vba's should be connected to the nexus");
+		break;
+
+	case MACHINE_I386:
+		if (!eq(dev->d_name, "isa"))
+			yyerror("only isa's should be connected to the nexus");
 		break;
 	}
 }

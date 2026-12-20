@@ -1,0 +1,361 @@
+##
+## Copyright (c) 1982 Regents of the University of California.
+## All rights reserved.  The Berkeley software License Agreement
+## specifies the terms and conditions for redistribution.
+##
+##	@(#)instrs	5.3 (Berkeley) 8/31/00
+##
+## i386 instruction definitions for the 4.3BSD assembler.
+##
+## One entry per mnemonic. insout() handles all variant selection.
+
+BEGIN{
+	flavor = AS;
+	ASpad = "\\0\\0\\0\\0" "\\2\\0";
+}
+{
+	if (NF == 0){ printf("\n"); next; }
+	if ($1 == "FLAVOR"){ flavor = $2; next; }
+	if ($1 != "#"){ next; }
+
+	if ($6 == "MACR"){
+		if (flavor == "AS"){
+			printf("PSEUDO(\"%s\\0%o\\0%s\",", ASpad,length($3),$3);
+			printf("%s, %s),\n", $7, $4);
+			next;
+		}
+		next;
+	}
+
+	if (flavor == "AS"){
+		printf("OP(\"%s\\0%o\\0%s\", ", ASpad, length($3), $3);
+		printf("%s, %s, %d", $6, $7, $8);
+		for (i = 9; i+1 <= NF; i = i + 2){
+			printf(", A_%s%s", $i, $(i+1));
+		}
+		for (i = $8; i < 6; i++){
+			printf(",0");
+		}
+		printf("),\n");
+	}
+}
+##
+
+##-------------------------------------------------------
+## PSEUDO (MACR) operators
+
+## Data initializers
+# 000a .byte     IBYTE   C2X     MACR  0         VAR
+# 000a .word     IWORD   WGEN    MACR  0         VAR
+# 000a .long     ILONG   LGEN    MACR  0         VAR
+# 000a .quad     IQUAD   C2X     MACR  0         VAR
+# 000a .ascii    IASCII  C2X     MACR  0         VAR
+# 000a .asciz    IASCIZ  C2X     MACR  0         VAR
+# 000a .float    IFFLOAT LGEN    MACR  0         VAR
+# 000a .double   IQUAD   C2X     MACR  0         VAR
+# 000a .xfloat   IXFLOAT C2X     MACR  0         VAR
+# 000a .space    ISPACE  C2X     MACR  0         VAR
+# 000a .comm     ICOMM   C2X     MACR  0         VAR
+# 000a .lcomm    ILCOMM  C2X     MACR  0         VAR
+# 000a .align    IALIGN  C2X     MACR  0         VAR
+# 000a .globl    IGLOBAL  C2X     MACR  0         VAR
+# 000a .text     ITEXT   C2X     MACR  0         VAR
+# 000a .data     IDATA   C2X     MACR  0         VAR
+# 000a .bss      IBSS    C2X     MACR  0         VAR
+# 000a .set      ISET    C2X     MACR  0         VAR
+# 000a .even     IEVEN   C2X     MACR  0         VAR
+
+## Debugging symbols (cc -g).
+##
+##	The parser has had complete handlers for these since asparse.c was
+##	portable: ISTABSTR expects a string then four expressions, ISTABNONE
+##	the same four without the string, ISTABDOT three and computes the
+##	address from the current dot.  It even sets stabname to the exact
+##	spellings ".stabs", ".stabn" and ".stabd" for its error messages.
+##	What was missing was the other half -- these entries -- so the
+##	scanner never produced those tokens and every -g compile died at
+##	assembly time.  asexpr.c's table of names (.stab/.stabstr/.stabnone/
+##	.stabdot) is only used to name tokens in diagnostics; it does not
+##	accept anything.
+# 000a .stabs    ISTABSTR C2X    MACR  0         VAR
+# 000a .stabn    ISTABNONE C2X   MACR  0         VAR
+# 000a .stabd    ISTABDOT C2X    MACR  0         VAR
+
+## Register definitions
+# 000a eax       REG     C2X     MACR  0         0
+# 000a ecx       REG     C2X     MACR  1         0
+# 000a edx       REG     C2X     MACR  2         0
+# 000a ebx       REG     C2X     MACR  3         0
+# 000a esp       REG     C2X     MACR  4         0
+# 000a ebp       REG     C2X     MACR  5         0
+# 000a esi       REG     C2X     MACR  6         0
+# 000a edi       REG     C2X     MACR  7         0
+## byte register aliases (same reg numbers)
+# 000a al        REG     C2X     MACR  0         0
+# 000a cl        REG     C2X     MACR  1         0
+# 000a dl        REG     C2X     MACR  2         0
+# 000a bl        REG     C2X     MACR  3         0
+
+## 16-bit register aliases (same reg numbers)
+# 000a ax        REG     C2X     MACR  0         0
+# 000a cx        REG     C2X     MACR  1         0
+# 000a dx        REG     C2X     MACR  2         0
+# 000a bx        REG     C2X     MACR  3         0
+# 000a sp        REG     C2X     MACR  4         0
+# 000a bp        REG     C2X     MACR  5         0
+# 000a si        REG     C2X     MACR  6         0
+# 000a di        REG     C2X     MACR  7         0
+
+##-------------------------------------------------------
+## Zero-operand instructions
+# 000a nop       NOP     HARD    CORE    0x90     0
+# 000a ret       RET     HARD    CORE    0xC3     0
+# 000a iret      IRET    HARD    CORE    0xCF     0
+# 000a leave     LEAVE   HARD    CORE    0xC9     0
+# 000a cltd      CLTD    HARD    CORE    0x99     0
+# 000a cwtl      CWTL    HARD    CORE    0x98     0
+# 000a int3      INT3    HARD    CORE    0xCC     0
+# 000a into      INTO    HARD    CORE    0xCE     0
+# 000a hlt       HLT     HARD    CORE    0xF4     0
+# 000a pusha     PUSHA   HARD    CORE    0x60     0
+# 000a popa      POPA    HARD    CORE    0x61     0
+
+## Flag operations
+# 000a clc       CLC     HARD    CORE    0xF8     0
+# 000a stc       STC     HARD    CORE    0xF9     0
+# 000a cli       CLI     HARD    CORE    0xFA     0
+# 000a sti       STI     HARD    CORE    0xFB     0
+# 000a pushfl    PUSHFL  HARD    CORE    0x9C     0
+# 000a popfl     POPFL   HARD    CORE    0x9D     0
+# 000a cld       CLD     HARD    CORE    0xFC     0
+# 000a std       STD     HARD    CORE    0xFD     0
+# 000a cmc       CMC     HARD    CORE    0xF5     0
+# 000a lahf      LAHF    HARD    CORE    0x9F     0
+# 000a sahf      SAHF    HARD    CORE    0x9E     0
+# 000a int       INT     HARD    CORE    0xCD     1   R B
+
+## Segment overrides (prefix bytes)
+# 000a cs        CS      HARD    CORE    0x2E     0
+# 000a ds        DS      HARD    CORE    0x3E     0
+# 000a es        ES      HARD    CORE    0x26     0
+# 000a ss        SS      HARD    CORE    0x36     0
+# 000a fs        FS      HARD    CORE    0x64     0
+# 000a gs        GS      HARD    CORE    0x65     0
+
+## REP prefixes
+# 000a rep       REP     HARD    CORE    0xF3     0
+# 000a repe      REPE    HARD    CORE    0xF3     0
+# 000a repz      REPZ    HARD    CORE    0xF3     0
+# 000a repne     REPNE   HARD    CORE    0xF2     0
+# 000a repnz     REPNZ   HARD    CORE    0xF2     0
+
+## String operations
+# 000a stosb     STOSB   HARD    CORE    0xAA     0
+# 000a stosl     STOSL   HARD    CORE    0xAB     0
+# 000a movsb     MOVSB   HARD    CORE    0xA4     0
+# 000a movsl     MOVSL   HARD    CORE    0xA5     0
+# 000a lodsb     LODSB   HARD    CORE    0xAC     0
+# 000a lodsl     LODSL   HARD    CORE    0xAD     0
+# 000a scasb     SCASB   HARD    CORE    0xAE     0
+# 000a scasl     SCASL   HARD    CORE    0xAF     0
+# 000a cmpsb     CMPSB   HARD    CORE    0xA6     0
+# 000a cmpsl     CMPSL   HARD    CORE    0xA7     0
+
+## FPU register & transcendental — synthetic 0x30-0x3F. 2-byte ESC.
+# 000a fadd     FADD    HARD    CORE    0x30     0
+# 000a fmul     FMUL    HARD    CORE    0x31     0
+# 000a fsub     FSUB    HARD    CORE    0x32     0
+# 000a fdiv     FDIV    HARD    CORE    0x33     0
+# 000a fsubr    FSUBR   HARD    CORE    0x34     0
+# 000a fdivr    FDIVR   HARD    CORE    0x35     0
+# 000a fsqrt    FSQRT   HARD    CORE    0x36     0
+# 000a fscale   FSCALE  HARD    CORE    0x37     0
+# 000a fprem    FPREM   HARD    CORE    0x38     0
+# 000a frndint  FRNDINT HARD    CORE    0x39     0
+# 000a fsin     FSIN    HARD    CORE    0x3A     0
+# 000a fcos     FCOS    HARD    CORE    0x3B     0
+# 000a fptan    FPTAN   HARD    CORE    0x3C     0
+# 000a fpatan   FPATAN  HARD    CORE    0x3D     0
+# 000a fyl2x    FYL2X   HARD    CORE    0x3E     0
+# 000a f2xm1    F2XM1   HARD    CORE    0x3F     0
+
+## FPU 0-operand — synthetic 0x50-0x5F. 2-byte ESC sequences.
+# 000a fchs     FCHS    HARD    CORE    0x50     0
+# 000a fabs     FABS    HARD    CORE    0x51     0
+# 000a ftst     FTST    HARD    CORE    0x52     0
+# 000a fld1     FLD1    HARD    CORE    0x53     0
+# 000a fldz     FLDZ    HARD    CORE    0x54     0
+# 000a finit    FINIT   HARD    CORE    0x55     0
+# 000a fclex    FCLEX   HARD    CORE    0x56     0
+# 000a fxch     FXCH    HARD    CORE    0x57     0
+# 000a faddp    FADDP   HARD    CORE    0x58     0
+# 000a fmulp    FMULP   HARD    CORE    0x59     0
+# 000a fsubp    FSUBP   HARD    CORE    0x5A     0
+# 000a fdivp    FDIVP   HARD    CORE    0x5B     0
+# 000a fsubrp   FSUBRP  HARD    CORE    0x5C     0
+# 000a fdivrp   FDIVRP  HARD    CORE    0x5D     0
+# 000a fstsw    FSTSW   HARD    CORE    0x5E     0
+# 000a fldcw    FLDCW   HARD    CORE    0x40     1   M W
+# 000a fnstcw   FNSTCW  HARD    CORE    0x41     1   M W
+
+## FPU 1-operand memory — synthetic 0x60-0x6B (ESC+ModR/M)
+# 000a flds     FLDS    HARD    CORE    0x60     1   M F
+# 000a fldl     FLDL    HARD    CORE    0x61     1   M D
+# 000a fstps    FSTPS   HARD    CORE    0x62     1   W F
+# 000a fstpl    FSTPL   HARD    CORE    0x63     1   W D
+# 000a fadds    FADDS   HARD    CORE    0x64     1   R F
+# 000a faddl    FADDL   HARD    CORE    0x65     1   R D
+# 000a fmuls    FMULS   HARD    CORE    0x66     1   R F
+# 000a fmull    FMULL   HARD    CORE    0x67     1   R D
+# 000a fsubs    FSUBS   HARD    CORE    0x68     1   R F
+# 000a fsubl    FSUBL   HARD    CORE    0x69     1   R D
+# 000a fdivs    FDIVS   HARD    CORE    0x6A     1   R F
+# 000a fdivl    FDIVL   HARD    CORE    0x6B     1   R D
+
+# 000a fistpl   FISTPL  HARD    CORE    0x6C     1   W L
+# 000a fildl    FILDL   HARD    CORE    0x6D     1   M L
+# 000a fcomps   FCOMPS  HARD    CORE    0x6E     1   R F
+# 000a fcompl   FCOMPL  HARD    CORE    0x6F     1   R D
+
+## Port I/O — synthetic 0x4C-0x4F (E4-E7/EC-EF). Coherent S_IN/S_OUT.
+# 000a inb      INB     HARD    CORE    0x4C     2   R B   R B
+# 000a inl      INL     HARD    CORE    0x4D     2   R L   R L
+# 000a outb     OUTB    HARD    CORE    0x4E     2   R B   R B
+# 000a outl     OUTL    HARD    CORE    0x4F     2   R L   R L
+
+## Protected mode — synthetic 0x44-0x4B (0F 00/01 /0-/3). Coherent S_PROT.
+# 000a sgdt     SGDT    HARD    CORE    0x44     1   M L
+# 000a sidt     SIDT    HARD    CORE    0x45     1   M L
+# 000a lgdt     LGDT    HARD    CORE    0x46     1   M L
+# 000a lidt     LIDT    HARD    CORE    0x47     1   M L
+# 000a sldt     SLDT    HARD    CORE    0x48     1   M L
+# 000a str      STR     HARD    CORE    0x49     1   M L
+# 000a lldt     LLDT    HARD    CORE    0x4A     1   M L
+# 000a ltr      LTR     HARD    CORE    0x4B     1   M L
+
+## One-operand PUSH/POP (opcode+reg)
+# 000a pushl    PUSHL   HARD    CORE    0x50     1   R L
+# 000a popl	POPL	HARD	CORE	0x58	1	W L
+
+## One-operand ALU — synthetic opcodes (insout maps to Group4/Group3 + /opcode)
+## 0xE0-0xE7 → 0xFF(modrm[ext])  0xE8-0xEF → 0xF7(modrm[ext])
+# 000a incl     INCL    HARD    CORE    0xE0     1   M L
+# 000a decl     DECL    HARD    CORE    0xE1     1   M L
+# 000a incb     INCB    HARD    CORE    0xDD     1   M B
+# 000a decb     DECB    HARD    CORE    0xDE     1   M B
+# 000a incw     INCW    HARD    CORE    0x7A     1   M W
+# 000a decw     DECW    HARD    CORE    0x7B     1   M W
+# 000a notl     NOTL    HARD    CORE    0xEA     1   M L
+# 000a negl     NEGL    HARD    CORE    0xEB     1   M L
+# 000a mull     MULL    HARD    CORE    0xEC     1   M L
+# 000a imull    IMULL   HARD    CORE    0xED     2   R L   R L
+# 000a divl     DIVL    HARD    CORE    0xEE     1   M L
+# 000a idivl    IDIVL   HARD    CORE    0xEF     1   M L
+
+## Shifts — synthetic opcodes 0xA0-0xAF (insout maps to D1/D3/C1 + /opc)
+## /4=SHL /5=SHR /7=SAR
+## Shifts take TWO operands: a count and a destination.
+##
+##	These said 1, and that was wrong in a way nothing noticed: the
+##	count is an immediate or %cl (read, so R L) and the destination is
+##	read-modify-write (M L).  The count is what selected INST0/INSTn, and
+##	"shll $1" therefore arrived at the encoder with no destination at
+##	all.  See stubs.c's shift block and asparse.c's arity check.
+# 000a shll     SHLL    HARD    CORE    0xA4     2   R L   M L
+# 000a shrl     SHRL    HARD    CORE    0xA5     2   R L   M L
+# 000a sarl     SARL    HARD    CORE    0xA7     2   R L   M L
+
+## SETcc — synthetic 0xC0-0xCF (0F 9x /0, set byte on condition)
+# 000a setb     SETB    HARD    CORE    0xC2     1   W B
+# 000a setae    SETAE   HARD    CORE    0xC3     1   W B
+# 000a sete     SETE    HARD    CORE    0xC4     1   W B
+# 000a setz     SETZ    HARD    CORE    0xC4     1   W B
+# 000a setne    SETNE   HARD    CORE    0xC5     1   W B
+# 000a setnz    SETNZ   HARD    CORE    0xC5     1   W B
+# 000a setbe    SETBE   HARD    CORE    0xC6     1   W B
+# 000a seta     SETA    HARD    CORE    0xC7     1   W B
+# 000a setl     SETL    HARD    CORE    0xCC     1   W B
+# 000a setle    SETLE   HARD    CORE    0xCE     1   W B
+# 000a setg     SETG    HARD    CORE    0xCF     1   W B
+# 000a setge    SETGE   HARD    CORE    0xCD     1   W B
+
+## MOVSX/MOVZX — synthetic 0xD0-0xD3 (0F BE/BF/B6/B7)
+# 000a movsbl   MOVSBL  HARD    CORE    0xD0     2   R B   W L
+# 000a movsbw   MOVSBW  HARD    CORE    0xD0     2   R B   W W
+# 000a movswl   MOVSWL  HARD    CORE    0xD1     2   R W   W L
+# 000a movzbw   MOVZBW  HARD    CORE    0xD2     2   R B   W W
+# 000a movzbl   MOVZBL  HARD    CORE    0xD2     2   R B   W L
+# 000a movzwl   MOVZWL  HARD    CORE    0xD3     2   R W   W L
+
+## Bit scan — synthetic 0xD8-0xD9 (0F BC/BD)
+# 000a bsfl     BSFL    HARD    CORE    0xD8     2   R L   R L
+# 000a bsrl     BSRL    HARD    CORE    0xD9     2   R L   R L
+
+## BSWAP — synthetic 0xDA (0F C8+reg)
+# 000a bswapl   BSWAPL  HARD    CORE    0xDA     1   R L
+
+## CMPXCHG — synthetic 0xDB-0xDC (0F B0/B1, implicit EAX)
+# 000a cmpxchgb CMPXCHGB HARD  CORE    0xDB     2   R B   R B
+# 000a cmpxchgl CMPXCHGL HARD  CORE    0xDC     2   R L   R L
+
+# 000a leal     LEAL    HARD    CORE    0x8D     2   M L   R L
+
+# 000a xchgb    XCHGB   HARD    CORE    0x86     2   R B   W B
+# 000a xchgl    XCHGL   HARD    CORE    0x87     2   R L   W L
+
+# 000a movb     MOVB    HARD    CORE    0x88     2   R B   W B
+# 000a movl     MOVL    HARD    CORE    0x89     2   R L   W L
+# 000a movw     MOVW    HARD    CORE    0x77     2   R W   W W
+
+## Two-operand ALU (insout handles D-bit, imm forms via group1_slash)
+# 000a addb     ADDB    HARD    CORE    0x00     2   R B   W B
+# 000a addl     ADDL    HARD    CORE    0x01     2   R L   W L
+# 000a addw     ADDW    HARD    CORE    0x70     2   R W   W W
+# 000a adcb     ADCB    HARD    CORE    0x10     2   R B   W B
+# 000a adcl     ADCL    HARD    CORE    0x11     2   R L   W L
+# 000a subb     SUBB    HARD    CORE    0x28     2   R B   W B
+# 000a subl     SUBL    HARD    CORE    0x29     2   R L   W L
+# 000a subw     SUBW    HARD    CORE    0x73     2   R W   W W
+# 000a sbbb     SBBB    HARD    CORE    0x18     2   R B   W B
+# 000a sbbl     SBBL    HARD    CORE    0x19     2   R L   W L
+# 000a andb     ANDB    HARD    CORE    0x20     2   R B   W B
+# 000a andl     ANDL    HARD    CORE    0x21     2   R L   W L
+# 000a andw     ANDW    HARD    CORE    0x72     2   R W   W W
+# 000a orb      ORB     HARD    CORE    0x08     2   R B   W B
+# 000a orl      ORL     HARD    CORE    0x09     2   R L   W L
+# 000a orw      ORW     HARD    CORE    0x71     2   R W   W W
+# 000a xorb     XORB    HARD    CORE    0x30     2   R B   W B
+# 000a xorl     XORL    HARD    CORE    0x31     2   R L   W L
+# 000a xorw     XORW    HARD    CORE    0x74     2   R W   W W
+# 000a cmpb     CMPB    HARD    CORE    0x38     2   R B   W B
+# 000a cmpl     CMPL    HARD    CORE    0x39     2   R L   W L
+# 000a cmpw     CMPW    HARD    CORE    0x75     2   R W   W W
+# 000a testb    TESTB   HARD    CORE    0x84     2   R B   R B
+# 000a testw    TESTW   HARD    CORE    0x76     2   R W   R W
+# 000a testl    TESTL   HARD    CORE    0x85     2   R L   R L
+# 000a tstl     TSTL    HARD    CORE    0x85     2   R L   R L
+
+## LOOP family — synthetic 0xD4-0xD7 (always short, E0-E3)
+# 000a loop     LOOP    CBR     CORE    0xD4     1   B B
+# 000a loope    LOOPE   CBR     CORE    0xD5     1   B B
+# 000a loopne   LOOPNE  CBR     CORE    0xD6     1   B B
+# 000a jcxz     JCXZ    CBR     CORE    0xD7     1   B B
+
+## Jumps — synthetic 0xB0-0xBF (insout emits PC-relative near form)
+## 0xB0:JMP(E9) 0xB1:CALL(E8) 0xB2:JB 0xB3:JAE 0xB4:JE/JZ 0xB5:JNE/JNZ
+## 0xB6:JBE 0xB7:JA 0xB8:JS 0xB9:JNS 0xBA:JP 0xBB:JNP
+## 0xBC:JL 0xBD:JGE 0xBE:JLE 0xBF:JG
+# 000a call     CALL    CBR     CORE    0xB1     1   B L
+# 000a jmp      JMP     CBR     CORE    0xB0     1   B L
+# 000a je       JE      CBR     CORE    0xB4     1   B L
+# 000a jz       JZ      CBR     CORE    0xB4     1   B L
+# 000a jne      JNE     CBR     CORE    0xB5     1   B L
+# 000a jnz      JNZ     CBR     CORE    0xB5     1   B L
+# 000a jl       JL      CBR     CORE    0xBC     1   B L
+# 000a jle      JLE     CBR     CORE    0xBE     1   B L
+# 000a jg       JG      CBR     CORE    0xBF     1   B L
+# 000a jge      JGE     CBR     CORE    0xBD     1   B L
+# 000a ja       JA      CBR     CORE    0xB7     1   B L
+# 000a jae      JAE     CBR     CORE    0xB3     1   B L
+# 000a jb       JB      CBR     CORE    0xB2     1   B L
+# 000a jbe      JBE     CBR     CORE    0xB6     1   B L

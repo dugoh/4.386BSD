@@ -239,12 +239,46 @@ struct format_op {
 };
 
 /*
+ * Format one track of a floppy disk (i386 fd driver).
+ * The sector size code sent to the controller is fixed at 2
+ * (512 bytes), which is what the 1.44MB medium uses.
+ */
+struct fdformat {
+	int	fdf_cyl;		/* cylinder */
+	int	fdf_head;		/* head */
+	int	fdf_nsect;		/* sectors per track */
+	int	fdf_secsize;		/* bytes per sector (512) */
+	int	fdf_gap;		/* gap 3 length */
+	int	fdf_fill;		/* fill byte */
+};
+
+/*
  * Structure used internally to retrieve
  * information about a partition on a disk.
  */
 struct partinfo {
 	struct disklabel *disklab;
 	struct partition *part;
+};
+
+/*
+ * The drive's own geometry, from the ATA IDENTIFY block -- what a PC
+ * BIOS would report as cylinder/head/sector.  DIOCGGEOM asks the driver
+ * for the selected unit whether or not a label is on the disk; the i386
+ * disklabel(8) uses it for the `pc-bios' disk type, so a drive the
+ * disktab does not name can still be labelled.
+ *
+ * The geometry words describe the drive's LOGICAL shape, which can be
+ * smaller than its addressable sector count (a 312,375-sector image can
+ * report 309 x 16 x 63 = 311,472).  dg_secperunit is the LBA count.
+ */
+struct diskgeom {
+	u_long	dg_secsize;	/* bytes per sector */
+	u_long	dg_nsectors;	/* sectors per track */
+	u_long	dg_ntracks;	/* tracks per cylinder (heads) */
+	u_long	dg_ncylinders;	/* cylinders */
+	u_long	dg_secperunit;	/* sectors addressable (LBA count) */
+	char	dg_model[41];	/* drive model, NUL-terminated */
 };
 
 /*
@@ -264,7 +298,11 @@ struct partinfo {
 #define DIOCSRETRIES	_IOW('d', 108, int)	/* set # of retries */
 #define DIOCWLABEL	_IOW('d', 109, int)	/* write en/disable label */
 
+#define FDFORMAT	_IOW('d', 112, struct fdformat)	/* format a floppy track */
+
 #define DIOCSBAD	_IOW('d', 110, struct dkbad)	/* set kernel dkbad */
+
+#define DIOCGGEOM	_IOR('d', 111, struct diskgeom)	/* drive geometry, no label needed */
 
 #endif LOCORE
 

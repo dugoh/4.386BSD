@@ -71,7 +71,11 @@ again:
 		else
 			allocsize = 1 << indx;
 		npg = clrnd(btoc(allocsize));
+#if defined(i386)
+		if ((flags & M_NOWAIT) && kmemfreemem < npg) {
+#else
 		if ((flags & M_NOWAIT) && freemem < npg) {
+#endif
 			splx(s);
 			return (0);
 		}

@@ -517,26 +517,37 @@ register struct packet *pkt;
 }
 
 
+/*
+ *	PORT: addq and remq walk the queue the way com/rdmod.c does, with a
+ *	struct queue ** for the link to change.
+ *
+ *	The release's val.c writes them as if p_q were an embedded queue:
+ *	`cur = &pkt->p_q; cur = (prev = cur)->q_next;' -- and then reads
+ *	`cur->q_sernum' AFTER the loop with cur == NULL.  That reads
+ *	address 4 (q_sernum's offset), which the VAX allowed and the i386
+ *	page-zero protection does not.  The queue head is pkt->p_q, a
+ *	pointer, and the rdmod.c form steps over it correctly.
+ */
 addq(pkt,ser,keep,iord,user)
 struct packet *pkt;
 int ser;
 int keep;
 int iord;
 {
-	register struct queue *cur, *prev, *q;
+	register struct queue *cur, **prev, *q;
 
-	for (cur = &pkt->p_q; cur = (prev = cur)->q_next; )
+	for (prev = &pkt->p_q; cur = *prev; prev = &cur->q_next)
 		if (cur->q_sernum <= ser)
 			break;
-	if (cur->q_sernum == ser)
+	if (cur && cur->q_sernum == ser)
 		infile_err |= CORRUPT_ERR;
-	prev->q_next = q = alloc(sizeof(*q));
+	*prev = q = (struct queue *)alloc(sizeof(*q));
 	q->q_next = cur;
 	q->q_sernum = ser;
 	q->q_keep = keep;
 	q->q_iord = iord;
 	q->q_user = user;
-	if (pkt->p_ixuser && (q->q_ixmsg = chkix(q,&pkt->p_q)))
+	if (pkt->p_ixuser && (q->q_ixmsg = chkix(q,pkt->p_q)))
 		++(pkt->p_ixmsg);
 	else
 		q->q_ixmsg = 0;
@@ -549,15 +560,15 @@ remq(pkt,ser)
 register struct packet *pkt;
 int ser;
 {
-	register struct queue *cur, *prev;
+	register struct queue *cur, **prev;
 
-	for (cur = &pkt->p_q; cur = (prev = cur)->q_next; )
+	for (prev = &pkt->p_q; cur = *prev; prev = &cur->q_next)
 		if (cur->q_sernum == ser)
 			break;
 	if (cur) {
 		if (cur->q_ixmsg)
 			--(pkt->p_ixmsg);
-		prev->q_next = cur->q_next;
+		*prev = cur->q_next;
 		free(cur);
 		setkeep(pkt);
 	}
@@ -572,7 +583,7 @@ register struct packet *pkt;
 	register struct queue *q;
 	register struct sid *sp;
 
-	for (q = &pkt->p_q; q = q->q_next; )
+	for (q = pkt->p_q; q; q = q->q_next)
 		if (q->q_keep != NULL) {
 			if ((pkt->p_keep = q->q_keep) == YES) {
 				sp = &pkt->p_idel[q->q_sernum].i_sid;
@@ -638,12 +649,38 @@ register int goods;
 register char *d_sid;
 {
 	char *l;
+	/*
+	 *	PORT: mser, not maxser -- defines.h defines a macro
+	 *	maxser(pkt) and cpp rejects the local name as an argument
+	 *	mismatch.
+	 */
+	register int mser;
+	int n;
 
+	/*
+	 *	PORT: pkt->p_apply is allocated here, as com/dodelt.c does
+	 *	for the other commands.
+	 *
+	 *	read_mod(), later in this file, reads
+	 *	pkt->p_apply[ser].a_code for every `I' control line -- and this
+	 *	val's own do_delt never allocates the array (its sinit does
+	 *	not either).  On the VAX the read went through (address 9 is
+	 *	readable there, and the byte was not APPLY, so the check took
+	 *	its else branch); on the i386 page zero is unmapped and val
+	 *	died with a page fault at address 9 -- sizeof(struct apply)
+	 *	being 8 and a_code its second byte.  Allocating and zeroing
+	 *	(serial+1) entries gives the same answer the VAX got: not
+	 *	APPLY.
+	 */
+	mser = 0;
 	while(getstats(pkt)) {
 		if ((l = get_line(pkt)) && *l++ != CTLCHAR || *l++ != BDELTAB)
 			return(1);
+		getdel(&del,l);
+		satoi(del.serial, &n);
+		if (n > mser)
+			mser = n;
 		if (HADR && !(infile_err & INVALSID_ERR)) {
-			getdel(&del,l);
 			if (equal(d_sid,del.osid) && del.type == 'D')
 				goods++;
 		}
@@ -670,6 +707,18 @@ register char *d_sid;
 	}
 	if (pkt->p_line[1] != BUSERNAM)
 		return(1);
+	/*
+	 *	PORT: no `struct apply' cast -- apply is a macro in defines.h
+	 *	and cpp rejects the type name.  dodelt.c assigns alloc()'s
+	 *	result to p_apply the same way.
+	 */
+	if (pkt->p_apply == 0 && mser > 0) {
+		n = (mser + 1) * sizeof(*pkt->p_apply);
+		pkt->p_apply = alloc(n);
+		if (pkt->p_apply == 0)
+			return(1);
+		bzero(pkt->p_apply, n);
+	}
 	if (HADR && !goods && !(infile_err & INVALSID_ERR))
 		infile_err |= NONEXSID_ERR;
 	return(0);

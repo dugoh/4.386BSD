@@ -34,6 +34,12 @@ static char sccsid[] = "@(#)diskpart.c	5.12 (Berkeley) 9/4/99";
 
 #include <stdio.h>
 #include <ctype.h>
+#ifdef i386
+#include <sys/file.h>
+#include <sys/ioctl.h>
+#include <sys/fs.h>
+#include <strings.h>
+#endif
 
 #define	for_now			/* show all of `c' partition for disklabel */
 #define	NPARTITIONS	8
@@ -94,6 +100,97 @@ int	dflag;			/* print disktab entry */
 
 struct	disklabel *promptfordisk();
 
+#ifdef i386
+/*
+ * pc-bios -- a disk type that means "ask the drive", not /etc/disktab.
+ *
+ *	disklabel(8) accepts `pc-bios' as a disk type and gets the drive's
+ *	C/H/S through DIOCGGEOM (wd_geom in wd.c reads the ATA IDENTIFY
+ *	block).  Diskpart's partition arithmetic is the same one disklabel's
+ *	pcbioslabel() runs; this asks the same question so `diskpart -d
+ *	pc-bios wd1' can print the disktab entry for whatever drive is
+ *	actually in the machine, instead of requiring a hand-written entry
+ *	or a geometry typed at a prompt.
+ *
+ *	The disk is named by the optional argument after the type, in
+ *	disklabel's spelling: a full path (`/dev/rwd1c') or a short name
+ *	(`wd1', opened as /dev/rwd1c).  Without one, wd0 is asked.
+ *
+ *	pcbiospart records that dp came from the drive, because `sf'
+ *	(D_BADSECT) is normally honoured only for DTYPE_SMD entries and the
+ *	drive is ESDI: the prototype layout reserves the DEC-144 area for
+ *	it just as disklabel does.
+ */
+static int	pcbiospart;
+static struct disklabel pcbios_disk;
+static struct disklabel *pcbiosdisk();
+
+static struct disklabel *
+pcbiosdisk(dev)
+	char *dev;
+{
+	static char path[MAXPATHLEN];
+	register struct disklabel *lp;
+	struct diskgeom dg;
+	u_long ncyl, spc;
+	char *spec;
+	int fd;
+
+	lp = &pcbios_disk;
+	if (dev == 0 || *dev == 0)
+		dev = "wd0";
+	if (dev[0] == '/')
+		spec = dev;
+	else {
+		(void)sprintf(path, "/dev/r%sc", dev);
+		spec = path;
+	}
+	fd = open(spec, O_RDONLY);
+	if (fd < 0) {
+		perror(spec);
+		exit(1);
+	}
+	if (ioctl(fd, DIOCGGEOM, (char *)&dg) < 0) {
+		perror("ioctl DIOCGGEOM");
+		exit(1);
+	}
+	(void)close(fd);
+	if (dg.dg_nsectors == 0 || dg.dg_ntracks == 0 ||
+	    dg.dg_ncylinders == 0) {
+		fprintf(stderr, "%s: the drive reports no CHS geometry\n",
+		    spec);
+		exit(1);
+	}
+	spc = dg.dg_nsectors * dg.dg_ntracks;
+	ncyl = dg.dg_ncylinders;
+	if (dg.dg_secperunit != 0 && ncyl * spc > dg.dg_secperunit)
+		ncyl = dg.dg_secperunit / spc;
+
+	bzero((char *)lp, sizeof(*lp));
+	lp->d_type = DTYPE_ESDI;
+	lp->d_flags = D_BADSECT;
+	/*
+	 * The -p table is named `%s_sizes', so its type name has to be a C
+	 * identifier; the disktab line and the label use the pc-bios type
+	 * name disklabel takes.
+	 */
+	(void)strncpy(lp->d_typename, pflag ? "pcbios" : "pc-bios",
+	    sizeof(lp->d_typename));
+	lp->d_secsize = dg.dg_secsize ? dg.dg_secsize : DEV_BSIZE;
+	lp->d_nsectors = dg.dg_nsectors;
+	lp->d_ntracks = dg.dg_ntracks;
+	lp->d_ncylinders = ncyl;
+	lp->d_secpercyl = spc;
+	lp->d_secperunit = ncyl * spc;
+	lp->d_rpm = 3600;
+	lp->d_interleave = 1;
+	lp->d_bbsize = BBSIZE;
+	lp->d_sbsize = BBSIZE;
+	pcbiospart = 1;
+	return (lp);
+}
+#endif /* i386 */
+
 main(argc, argv)
 	int argc;
 	char *argv[];
@@ -122,6 +219,11 @@ main(argc, argv)
 		totsize = atoi(argv[1]);
 		argc += 2, argv += 2;
 	}
+#ifdef i386
+	if (strcmp(*argv, "pc-bios") == 0)
+		dp = pcbiosdisk(argc > 1 ? argv[1] : (char *)0);
+	else
+#endif
 	dp = getdiskbyname(*argv);
 	if (dp == NULL) {
 		if (isatty(0))
@@ -145,8 +247,13 @@ main(argc, argv)
 	 * bad sectors are mapped.
 	 * If disk size was specified explicitly, use specified size.
 	 */
+#ifdef i386
+	if ((dp->d_type == DTYPE_SMD || pcbiospart) &&
+	    dp->d_flags & D_BADSECT && totsize == 0)
+#else
 	if (dp->d_type == DTYPE_SMD && dp->d_flags & D_BADSECT &&
 	    totsize == 0)
+#endif
 		badsecttable = dp->d_nsectors +
 		    roundup(badsecttable, dp->d_nsectors);
 	else
@@ -266,7 +373,12 @@ main(argc, argv)
 			dp->d_nsectors, dp->d_ntracks, dp->d_ncylinders);
 		if (dp->d_secpercyl != dp->d_nsectors * dp->d_ntracks)
 			printf("sc#%d:", dp->d_secpercyl);
+#ifdef i386
+		if ((dp->d_type == DTYPE_SMD || pcbiospart) &&
+		    dp->d_flags & D_BADSECT)
+#else
 		if (dp->d_type == DTYPE_SMD && dp->d_flags & D_BADSECT)
+#endif
 			printf("sf:");
 		printf("\\\n\t:dt=%s:", dktypenames[dp->d_type]);
 		for (part = NDDATA - 1; part >= 0; part--)

@@ -14,6 +14,37 @@
  * Other per process data (user.h)
  * is swapped with the process.
  */
+/*
+ * What this structure names, it has to define.
+ *
+ *	p_realtimer	is a struct itimerval, by value, so time.h
+ *	p_quota		is a struct quota pointer
+ *
+ * The kernel has both by the time it reaches this header -- its Makefile
+ * order and systm.h put time.h first -- so this was invisible for as long
+ * as only the kernel included proc.h.  ps(1) is the first program that
+ * includes it from userland, and there it answered
+ *
+ *	"/usr/include/sys/proc.h", line 63: undefined structure
+ *
+ * with nothing else to go on.  The form is user.h's, a few files over:
+ * quoted names for the kernel's own tree, angle brackets for an installed
+ * one, which is what a program compiled against /usr/include sees.
+ */
+#ifdef KERNEL
+#include "time.h"
+#else
+#include <sys/time.h>
+#endif
+/*
+ * quota is only pointed at, so the tag is all this header wants -- and it
+ * must not include quota.h to get it.  quota.h has no include guard, so a
+ * file that already includes it -- every kernel source that touches
+ * quotas -- got "redeclaration of quota" from the second copy.  A forward
+ * declaration says what is needed and cannot be included twice.
+ */
+struct	quota;
+
 struct	proc {
 	struct	proc *p_link;	/* linked list of running processes */
 	struct	proc *p_rlink;

@@ -1,0 +1,165 @@
+.\" truss.1 -- trace system calls and signals
+.\"
+.\"	Written for this port.  The style is the one the 4.3BSD manual pages
+.\"	in this tree use -- man(7) macros, .TH/.SH/.PP/.TP -- so that a
+.\"	reader who knows how to read one of them can read this.
+.\"	The TEXT follows SVR4's truss(1) where this machine can do what it
+.\"	describes, and says so plainly where it cannot.
+.\"
+.TH TRUSS 1 "December 6, 2026"
+.UC 4
+.SH NAME
+truss \- trace system calls and signals
+.SH SYNOPSIS
+.B truss
+[
+.B \-cae
+] [
+.BI \-o " outfile"
+] [
+.BI \-t " syscall,\fR..."
+] [
+.BI \-s " signal,\fR..."
+]
+.I command
+[
+.I args
+]
+.SH DESCRIPTION
+.I Truss
+executes the specified
+.I command
+and produces a trace of the system calls it performs and the signals it
+receives.
+Each line of the trace reports either the signal name or a system call
+with its arguments and its result.
+Arguments which are known to be pathnames are displayed as quoted strings;
+the rest are displayed in hexadecimal.
+An error return is reported as
+.BI Err# n
+followed by the number, with the carry flag convention of
+.IR intro (2):
+the call failed and %eax holds the error number.
+.PP
+The process is executed under
+.IR ptrace (2)
+and is resumed one instruction at a time, because this kernel's
+.IR ptrace (2)
+can stop a process only at a signal, a trap, or an instruction boundary.
+The tracer therefore examines the two bytes at the program counter before
+each instruction, and when they are
+.B int $0x80
+it knows a system call is about to be made.
+The trace is exact and the price is speed: a traced program runs at a few
+thousand instructions a second.
+.I Truss
+is for observing what a program asks the kernel for, not for watching a
+large program run.
+.PP
+The following options are recognized.
+For those which take a list, the names are separated by commas and a
+leading
+.B !
+negates the list, naming what is
+.I not
+to be traced.
+A list without
+.B !
+names exactly what is to be traced, and clears everything else, so that
+.BI \-t " open,close"
+means those two calls and no others.
+.PP
+.TP
+.B \-c
+Count traced calls and signals rather than displaying each one.
+A summary is printed when the command terminates.
+.TP
+.B \-a
+Display the argument strings passed to
+.IR execv (2)
+and
+.IR execve (2).
+.TP
+.B \-e
+Display the environment strings passed to
+.IR execve (2).
+.TP
+.BI \-o " outfile"
+Write the trace to
+.I outfile
+instead of the standard error.
+.TP
+.BI \-t " syscall,"
+Trace only the named system calls.
+A call may be named as in
+.I intro (2)
+or by its number.
+.TP
+.BI \-s " signal,"
+Trace only the named signals.
+A signal may be named as in
+.IR signal (3),
+with or without the
+.B SIG
+prefix, or by its number.
+.SH EXAMPLES
+Trace the file activity of a command and read it afterwards:
+.PP
+.RS
+.nf
+truss \-t open,close,read,write cp a b 2>trace.out
+.fi
+.RE
+.PP
+Count everything a program does, which is useful when the number of calls
+matters more than their order:
+.PP
+.RS
+.nf
+truss \-c ls \-l
+.fi
+.RE
+.SH NOTES
+The output is not time-ordered, because there is only ever one traced
+process.
+A call that the program interrupts itself, such as a blocked
+.IR read (2),
+is shown when it returns, not when it begins.
+.PP
+The call number and the argument count come from the same table the kernel
+dispatches with, so a call the kernel does not have is not named here
+either; it appears as
+.BI syscall_ n.
+.SH BUGS
+There is no way to trace a process that is already running.
+SVR4's
+.B \-p
+option needs a kernel interface that can attach to a process;
+.IR ptrace (2)
+here can trace only a child of the tracer, so
+.I truss
+must be the parent of the command it traces.
+.PP
+Children are not followed.
+SVR4's
+.B \-f
+option needs two things this kernel does not do: a traced process's
+children are not traced when they are created, and they are not made
+children of the tracer, which is what would let
+.I truss
+reap their stops.
+Tracing a shell script therefore shows the shell's calls and not those of
+the commands it runs.
+.PP
+An interrupted
+.I truss
+kills the traced program rather than releasing it.
+This kernel's
+.IR ptrace (2)
+has no request that detaches a traced process, and a process left traced
+would stop at its next signal with no one to look at it.
+.PP
+Machine faults are not traced separately.
+A fault reaches a traced process as a signal, and is reported as one.
+.SH SEE ALSO
+adb(1), dbx(1), ptrace(2), intro(2), signal(3)

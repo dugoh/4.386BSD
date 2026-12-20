@@ -395,6 +395,31 @@ itrunc(oip, length)
 		iupdat(oip, &time, &time, 1);
 		return;
 	}
+#if defined(i386)
+	/*
+	 *	This inode's cached text goes with its blocks.
+	 *
+	 *	Text pages read from a file are shared between every process
+	 *	running it, keyed by (device, inode, offset) -- and an inode
+	 *	number is reused as soon as a file is deleted, while rewriting
+	 *	a file in place keeps the number AND the offsets.  Without this
+	 *	purge, writing a new binary over an old one and exec'ing it
+	 *	runs the old program: the table still has every page of it.
+	 *
+	 *	4.3BSD reports the same event here, as munhash() per freed
+	 *	block; a block number does not name an inode, so the purge is
+	 *	done once, here, where the inode is known.
+	 *
+	 *	The call is inside the guard because pmap_textpurge() is this
+	 *	machine's: the VAX has no such function, and its munhash()
+	 *	below already does the job a block at a time.
+	 */
+	{
+		extern int pmap_textpurge();
+
+		pmap_textpurge(oip->i_dev, (long)oip->i_number);
+	}
+#endif /* i386 */
 	/*
 	 * Calculate index into inode's block list of
 	 * last direct and indirect blocks (if any)

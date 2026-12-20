@@ -1,121 +1,55 @@
 /*
- * Copyright (c) 1983 Regents of the University of California.
+ * Copyright (c) 1980 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.
+ *
+ *	@(#)getpwuid.c
  */
-
-#if defined(LIBC_SCCS) && !defined(lint)
-static char sccsid[] = "@(#)getpwnamuid.c	5.3 (Berkeley) 12/21/87";
-#endif LIBC_SCCS and not lint
-
-#include <stdio.h>
-#include <pwd.h>
-#include <ndbm.h>
-
-#include <sys/file.h>
-
-static char line[BUFSIZ+1];
-static struct passwd passwd;
 
 /*
- * The following are shared with getpwent.c
+ * getpwuid, getpwnam -- look a user up in /etc/passwd.
+ *
+ * 4.3BSD-Quasijarus's libc keeps these in getpwnamuid.c, which reads a
+ * *dbm* database (`/etc/passwd.db') and has no fallback: every entry goes
+ * through dbm_fetch(), and dbm is not here.  This medium carries a plain
+ * /etc/passwd and no database, so that version cannot work on it at all.
+ *
+ * This is the same shape as 4.3BSD's own getgrgid.c, next to getgrent.c:
+ * walk the file with the sequential reader and stop at the match.  It is the
+ * form UNIX V7's getpwnam() uses (reference/v7x86-0.8a-all), and it is what
+ * getpwuid() did before the database existed.
+ *
+ * It is slow -- one pass per lookup -- and that is honest for a machine with
+ * four users in its password file.  Replacing it with the dbm version is a
+ * question for when dbm is ported, and both can then live side by side.
  */
-extern	char *_pw_file;
-DBM	*_pw_db;
-int	_pw_stayopen;
-
-static struct passwd *
-fetchpw(key)
-	datum key;
-{
-        register char *cp, *tp;
-
-        if (key.dptr == 0)
-                return ((struct passwd *)NULL);
-	key = dbm_fetch(_pw_db, key);
-	if (key.dptr == 0)
-                return ((struct passwd *)NULL);
-        cp = key.dptr;
-	tp = line;
-
-#define	EXPAND(e)	passwd.e = tp; while (*tp++ = *cp++);
-	EXPAND(pw_name);
-	EXPAND(pw_passwd);
-	bcopy(cp, (char *)&passwd.pw_uid, sizeof (int));
-	cp += sizeof (int);
-	bcopy(cp, (char *)&passwd.pw_gid, sizeof (int));
-	cp += sizeof (int);
-	bcopy(cp, (char *)&passwd.pw_quota, sizeof (int));
-	cp += sizeof (int);
-	EXPAND(pw_comment);
-	EXPAND(pw_gecos);
-	EXPAND(pw_dir);
-	EXPAND(pw_shell);
-        return (&passwd);
-}
-
-struct passwd *
-getpwnam(nam)
-	char *nam;
-{
-        datum key;
-	register struct passwd *pw;
-
-        if (_pw_db == (DBM *)0 &&
-	    (_pw_db = dbm_open(_pw_file, O_RDONLY)) == (DBM *)0) {
-	oldcode:
-		setpwent();
-		while ((pw = getpwent()) && strcmp(nam, pw->pw_name))
-			;
-		if (!_pw_stayopen)
-			endpwent();
-		return (pw);
-	}
-	if (flock(dbm_dirfno(_pw_db), LOCK_SH) < 0) {
-		dbm_close(_pw_db);
-		_pw_db = (DBM *)0;
-		goto oldcode;
-	}
-        key.dptr = nam;
-        key.dsize = strlen(nam);
-	pw = fetchpw(key);
-	(void) flock(dbm_dirfno(_pw_db), LOCK_UN);
-	if (!_pw_stayopen) {
-		dbm_close(_pw_db);
-		_pw_db = (DBM *)0;
-	}
-        return (pw);
-}
+#include <pwd.h>
 
 struct passwd *
 getpwuid(uid)
-	int uid;
+	register uid;
 {
-        datum key;
-	register struct passwd *pw;
+	register struct passwd *p;
+	struct passwd *getpwent();
 
-        if (_pw_db == (DBM *)0 &&
-	    (_pw_db = dbm_open(_pw_file, O_RDONLY)) == (DBM *)0) {
-	oldcode:
-		setpwent();
-		while ((pw = getpwent()) && pw->pw_uid != uid)
-			;
-		if (!_pw_stayopen)
-			endpwent();
-		return (pw);
-	}
-	if (flock(dbm_dirfno(_pw_db), LOCK_SH) < 0) {
-		dbm_close(_pw_db);
-		_pw_db = (DBM *)0;
-		goto oldcode;
-	}
-        key.dptr = (char *) &uid;
-        key.dsize = sizeof uid;
-	pw = fetchpw(key);
-	(void) flock(dbm_dirfno(_pw_db), LOCK_UN);
-	if (!_pw_stayopen) {
-		dbm_close(_pw_db);
-		_pw_db = (DBM *)0;
-	}
-        return (pw);
+	setpwent();
+	while ((p = getpwent()) && p->pw_uid != uid)
+		;
+	endpwent();
+	return (p);
+}
+
+struct passwd *
+getpwnam(name)
+	char *name;
+{
+	register struct passwd *p;
+	struct passwd *getpwent();
+	extern int strcmp();
+
+	setpwent();
+	while ((p = getpwent()) && strcmp(name, p->pw_name))
+		;
+	endpwent();
+	return (p);
 }

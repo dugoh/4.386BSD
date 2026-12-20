@@ -70,7 +70,18 @@
 #define	SYS_fstat	62
 				/* 63 is unused */
 #define	SYS_getpagesize 64
-#define	SYS_mremap	65
+/*
+ * 65 is msync, and this line used to call it SYS_mremap.
+ *
+ *	Upstream's own header and upstream's own sysent table disagree here:
+ *	the header names mremap, the table implements msync.  mremap never
+ *	landed; the number was assigned and the header kept the name.  The
+ *	table is what a program actually reaches, so this says msync and
+ *	keeps the old name beside it, so code that references SYS_mremap
+ *	still compiles and anyone searching for "mremap" finds this.
+ */
+#define	SYS_msync	65
+#define	SYS_mremap	65	/* the old name for 65; the call is msync */
 				/* 66 is old: vfork */
 				/* 67 is old: vread */
 				/* 68 is old: vwrite */

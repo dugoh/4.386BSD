@@ -22,7 +22,28 @@ LIBC=	/lib/libc.a
 
 # Programs that live in subdirectories, and have makefiles of their own.
 #
-SUBDIR=	adb as awk cpio csh diff make passwd sed sh tp
+#
+#	adb IS NOT IN SUBDIR, BECAUSE IT IS NOT BUILT HERE.
+#
+#	This port builds adb in runner.sh: it needs xdis compiled as a
+#	library with -DXDIS_LIB, which is beyond what the release's
+#	bin/adb/Makefile expresses, and userland.list says so on its row
+#	(`adb  @built-by-runner.sh').  Recursing into the directory anyway
+#	ran the VAX Makefile, whose own SUBDIR is
+#
+#		scripts scripts.${MACHINE} adb.${MACHINE}
+#
+#	-- three machine-specific subdirectories, and this port has none of
+#	them.  Measured on the i386:
+#
+#		sh: scripts.i386: bad directory
+#		*** Exit 1
+#
+#	which `make -k' counted and carried on from, so it looked like a
+#	failure inside a build that was otherwise fine.  A directory this
+#	make has no business entering is left out rather than silenced.
+#
+SUBDIR=	as awk cpio csh diff make passwd sed sh tp
 
 # Shell scripts that need only be installed and are never removed.
 #
@@ -39,15 +60,91 @@ SRCS=	ar.c cat.c cc.c chmod.c cmp.c cp.c date.c dd.c df.c du.c \
 # C programs that live in the current directory and do not need
 # explicit make lines.
 #
+#
+#	cc, nm, who, login AND su ARE FILES AT THE RELEASE'S OWN PATHS now.
+#
+#	They used to be DIRECTORIES here -- bin/cc/cc.c, bin/nm/nm.c and so
+#	on beside the release's bin/cc.c -- because the port kept its own
+#	copy of each.  A directory named cc beside a file named cc.c is a
+#	shadow: `cc -o cc cc.c' dies with "ld: cc: Is a directory", install
+#	refuses the name in its list ("cc isn't a regular file"), and every
+#	tar of the tree needed a rule to skip the directory.  The files are
+#	now loose files at the release's paths -- usr/src/bin/cc.c,
+#	usr/src/bin/nm.c, usr/src/bin/who.c, usr/src/bin/login.c,
+#	usr/src/bin/su.c -- so the ordinary loose-file overlay rule covers
+#	them and there is no directory to shadow anything.  cc.c is the
+#	port's own driver; the other four are the release's files unchanged.
+#
+#	ld IS NOT IN STD, AND THAT IS THE POINT OF THIS COMMENT.
+#
+#	The release's bin/ld.c is a linker for the machine it was written
+#	on.  Its htoi() reads -T and -D as PLAIN hex, with no 0x prefix:
+#
+#		while (c = *p++) {
+#			n <<= 4;
+#			if (isdigit(c)) ...
+#			else error(1, "badly formed hex number");
+#
+#	This port's cc runs `ld -T 0x40000000 -e start -n -X crt0.o ...',
+#	which is documented, tested, and the only way to get text at the
+#	address the kernel loads.  The release's ld answers that command
+#	with "badly formed hex number" -- on the `x'.
+#
+#	So rebuilding ld here and installing it is not a refresh, it is a
+#	REPLACEMENT of the port's linker with one that cannot link anything
+#	this machine runs.  Measured, on an installed disk: pass A built and
+#	installed it, and pass B then failed 668 links with
+#
+#		cc -O -o atq atq.c
+#		ld:badly formed hex number
+#
+#	The port's ld is usr/src/bin/ld.i386 (toolchain.list), it is on the
+#	medium at /bin/ld, and /etc/get installs it.  Nothing here should
+#	overwrite it.
+#
 STD=	ar cat cc chmod cmp cp date dd du echo ed hostid \
-	hostname kill ld ln ls machine mkdir mt mv nice nm od pagesize pr \
+	hostname kill ln ls machine mkdir mt mv nice nm od pagesize pr \
 	pwd rm rmdir size strip stty sync tar tee test time who
 
 # C programs that live in the current directory and need explicit make lines.
 #
+#	ps IS HERE BECAUSE IT LINKS -lm, which the `${STD} ${PERM}' rule's
+#	`cc -O -o $@ $@.c' does not supply.  That is the release's own
+#	reason for putting it here (4.3BSD-Quasijarus/bin/Makefile:
+#	`NSTD= expr ps' with an explicit `ps:' rule below), and this port
+#	departed from it once: ps was moved to PERM, which gave it TWO
+#	recipes -- the explicit one and the generic one -- and make said
+#	`Too many command lines for `ps'', took the generic one, and the
+#	link failed with `Undefined: _log _exp'.
+#
+#	NSTD is one of the lists tools/mkprogs.py reads, so ps is still
+#	counted by the "does every command build" check.
+#
 NSTD=	expr ps
 
+#
+#	ps NEEDS NO NAMED TARGET, because it is no longer a directory.
+#
+#	It used to be: the port shipped bin/ps/ps.c and `ps' was a DIRECTORY
+#	as well as a program name, so a rule `ps: ps/ps.c' could not work --
+#	make saw the directory as the target.  Hence a target called `binps'
+#	and a runner.sh case table entry.
+#
+#	`ps' is an ordinary name again, and the port's file sits where the
+#	release keeps HERS -- usr/src/bin/ps.c, overlaying
+#	4.3BSD-Quasijarus/bin/ps.c by the same loose-file rule as iostat.c.
+#	Its machine differences are #ifdef i386, so there is one ps.c rather
+#	than a directory holding a fork of one.
+#
+#	What that removes: this target, a row in tools/mkprogs.py, and a
+#	special case in vax386/installedtest.sh's overlay merge.
+#
+
 # Programs that get installed with special permissions
+#
+#
+#	PERM is the list of programs installed with special ownership, as
+#	the release has it.
 #
 PERM=	df login rcp su wall write
 
@@ -96,7 +193,19 @@ FRC:
 expr: expr.o
 	${CC} ${CFLAGS} -o $@ expr.o
 
-ps:
+#
+#	ps NEEDS ONE LINE BECAUSE IT LINKS -lm, AND NOTHING ELSE.
+#
+#	4.3BSD's bin/ps.c reads a process's u area through the VAX user page
+#	table (Usrptmap -> pte -> /dev/mem) and falls back to /dev/drum for a
+#	swapped-out process.  This machine has neither; the u area is the
+#	kernel array usave[p_ndx].  Those differences are #ifdef i386 in the
+#	one ps.c, with the release's code kept in the #else.
+#
+#	The explicit rule is here for -lm (the %CPU column uses fabs and
+#	floor), which the `.c' suffix rule cannot supply.
+#
+ps: ps.c
 	${CC} ${CFLAGS} -o $@ ps.c -lm
 
 # DO NOT DELETE THIS LINE -- mkdep uses it.
@@ -193,9 +302,11 @@ mkdir: mkdir.c /usr/include/stdio.h
 mt: mt.c /usr/include/stdio.h /usr/include/ctype.h /usr/include/sys/types.h
 mt: /usr/include/sys/mtio.h /usr/include/sys/ioctl.h
 mt: /usr/include/sys/ttychars.h /usr/include/sys/ttydev.h
-mt: /usr/include/vaxmba/mtreg.h /usr/include/vaxmba/htreg.h
-mt: /usr/include/vaxuba/utreg.h /usr/include/vaxuba/tmreg.h
-mt: /usr/include/vaxuba/tsreg.h
+# 4.3BSD's list also names /usr/include/vaxmba/mtreg.h, htreg.h and
+# vaxuba's utreg.h, tmreg.h, tsreg.h.  mt.c includes them under #ifdef vax
+# only, and an i386 /usr/include has no vaxmba or vaxuba directory (the
+# machine's own headers are i386/); a missing prerequisite makes make stop
+# with "Don't know how to make" instead of compiling mt.
 mv: mv.c /usr/include/sys/param.h /usr/include/sys/types.h
 mv: /usr/include/signal.h /usr/include/machine/trap.h
 mv: /usr/include/machine/machparam.h /usr/include/machine/endian.h

@@ -460,7 +460,29 @@ struct reptr	*ipc;
 			break;
 
 		case CGCOM:
-			*spend++ = '\n';
+			/*
+			 *	THE NEWLINE IS BOUNDED TOO.
+			 *
+			 *	The copy loop below checks lbend; the `*spend++ = '\n''
+			 *	above it did not, so on a line that already filled the
+			 *	buffer that single store went past the end -- and with
+			 *	spend pointing at lbend it wrote into whatever followed.
+			 *
+			 *	Measured: lorder pipes `nm -g` through a sed script whose
+			 *	first action is G, and on the installed i386 system with 310
+			 *	objects the line buffer filled:
+			 *
+			 *		page fault at pc 4000229b
+			 *		address 0, pid 1338 (sed) killed
+			 *		lorder: 1338 Memory fault - core dumped
+			 *
+			 *	so libc.a was archived from an empty sort, and the FAILED
+			 *	archive step printed "archive made".
+			 */
+			if (spend < lbend)
+				*spend++ = '\n';
+			else
+				spend = lbend;
 			p1 = spend;
 			p2 = holdsp;
 			while(*p1++ = *p2++)
@@ -477,7 +499,14 @@ struct reptr	*ipc;
 			break;
 
 		case CHCOM:
-			*hspend++ = '\n';
+			/*
+			 *	SAME BOUND, SAME REASON.  The hold space can fill
+			 *	too, and this store is the one that reaches past it.
+			 */
+			if (hspend < hend)
+				*hspend++ = '\n';
+			else
+				hspend = hend;
 			p1 = hspend;
 			p2 = linebuf;
 			while(*p1++ = *p2++)
@@ -678,6 +707,33 @@ char	*addr;
 			*p1++ = c;
 	}
 	lnum++;
+	/*
+	 *	THE TERMINATOR IS BOUNDED TOO.
+	 *
+	 *	`*p1 = 0' after the loop assumes p1 still points INSIDE the
+	 *	buffer.  The loop above guards its store with `p1 < lbend',
+	 *	so p1 can legally end up EQUAL to lbend -- one past the last
+	 *	usable byte -- and then the terminator goes past the end.
+	 *
+	 *	Measured on the installed i386 system: lorder pipes `nm -g'
+	 *	through a sed script whose first action is G, 310 objects
+	 *	fill the line, and
+	 *
+	 *		fault 0 not served: code 5 pte 0 brk 40012000 dsize 10
+	 *		page fault at pc 4000229b
+	 *		address 0, pid 1338 (sed) killed
+	 *		lorder: 1338 Memory fault - core dumped
+	 *
+	 *	so libc.a was archived from an EMPTY sort and the failed
+	 *	archive step printed "archive made".
+	 *
+	 *	The long line is not a fault of the input: LBSIZE is 4096 and a
+	 *	real nm listing of a 310-member library is longer than that.
+	 *	Truncating is what this sed already does for a full line; the
+	 *	only defect was writing the terminator outside the array.
+	 */
+	if (p1 >= lbend)
+		p1 = lbend - 1;
 	*p1 = 0;
 	cbp = p2;
 

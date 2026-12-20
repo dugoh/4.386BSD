@@ -59,6 +59,16 @@ char	*bootxx;
 
 char	*dkname;
 char	*specname;
+#ifdef i386
+/*
+ * The descriptor main() opened, kept for pcbioslabel(): the pc-bios disk
+ * type asks the driver for the drive's own geometry (DIOCGGEOM) instead
+ * of looking a name up in /etc/disktab, and the label routines do not
+ * pass the descriptor around.
+ */
+int	dkfd = -1;
+void	pcbioslabel();
+#endif
 char	tmpfil[] = "/tmp/EdDk.aXXXXXX";
 
 extern	int errno;
@@ -148,6 +158,9 @@ main(argc, argv)
 	}
 	if (f < 0)
 		Perror(specname);
+#ifdef i386
+	dkfd = f;
+#endif
 
 	switch(op) {
 	case EDIT:
@@ -239,6 +252,22 @@ makelabel(type, name, lp)
 	register struct disklabel *dp;
 	char *strcpy();
 
+#ifdef i386
+	/*
+	 * `pc-bios' is not a disktab name: it asks the drive for its own
+	 * C/H/S through DIOCGGEOM (see pcbioslabel) and lays the standard
+	 * prototype partitions on it.  The packname is set here because the
+	 * return skips the common tail below.
+	 */
+	if (streq(type, "pc-bios")) {
+		pcbioslabel(lp);
+		bzero(lp->d_packname, sizeof(lp->d_packname));
+		if (name)
+			(void)strncpy(lp->d_packname, name,
+			    sizeof(lp->d_packname));
+		return;
+	}
+#endif
 	dp = getdiskbyname(type);
 	if (dp == NULL) {
 		fprintf(stderr, "%s: unknown disk type\n", type);
@@ -274,6 +303,167 @@ makelabel(type, name, lp)
 	if (name)
 		(void)strncpy(lp->d_packname, name, sizeof(lp->d_packname));
 }
+
+#ifdef i386
+/*
+ * pc-bios -- a disk type that means "ask the drive", not /etc/disktab.
+ *
+ *	4.3BSD's `disklabel -w disk type' takes the geometry and the
+ *	partition layout from the disktab entry named by type.  A 386 has
+ *	no disktab entry for the drive in the box: the drive itself reports
+ *	its C/H/S in the ATA IDENTIFY block (words 1/3/6; words 54..56 when
+ *	word 53 bit 0 says they are valid), which is where a PC BIOS gets
+ *	them.  wd.c reads it and answers DIOCGGEOM; the partition sizes
+ *	below are diskpart(8)'s four prototypes, the arithmetic the
+ *	GENERIC disktab entries were built from:
+ *
+ *	  a  root, 15884 sectors on every drive
+ *	  b  swap, 33440 sectors below ~400 MB, 66880 above
+ *	  c  the whole disk
+ *	  h  /usr, 291346 sectors on drives over ~250 MB
+ *	  d, e, f  an overlapping slice of the rest: d 15884, e 55936,
+ *	     f the remainder, with g the whole of d+e+f.
+ *
+ *	`sf' (D_BADSECT): the DEC-144 bad-sector area is kept out of the
+ *	file systems -- one track of table copies plus 126 replacement
+ *	sectors rounded up to whole tracks, at the end of the geometry.
+ *	The CHS words are capped to the drive's addressable count when
+ *	they claim more than the drive has (some drives report 16383/16/63
+ *	unless told otherwise).
+ */
+#define	PCNPARTS	8
+#define	PCPART(x)	((x) - 'a')
+
+static	int pcbios_defpart[4][PCNPARTS] = {
+	{ 15884, 66880, 0, 15884, 307200, 0, 0, 291346 },	/* 356+ MB */
+	{ 15884, 33440, 0, 15884, 55936, 0, 0, 291346 },	/* 206-355 MB */
+	{ 15884, 33440, 0, 15884, 55936, 0, 0, 0 },		/* 61-205 MB */
+	{ 15884, 10032, 0, 15884, 0, 0, 0, 0 },			/* 20-60 MB */
+};
+
+static	char pcbios_layouts[3][PCNPARTS] = {
+	{ 'a', 'b', 'h', 'g' },
+	{ 'a', 'b', 'h', 'd', 'e', 'f' },
+	{ 'c' },
+};
+
+/*
+ * p_fsize, p_fstype, p_frag: diskpart(8)'s defparam[], 8192-byte blocks
+ * everywhere except d (4096) and b (swap).
+ */
+static	struct partition pcbios_defparam[PCNPARTS] = {
+	{ 0, 0, 1024, FS_UNUSED, 8, 0 },	/* a */
+	{ 0, 0, 1024, FS_SWAP, 8, 0 },		/* b */
+	{ 0, 0, 1024, FS_UNUSED, 8, 0 },	/* c */
+	{ 0, 0, 512, FS_UNUSED, 8, 0 },		/* d */
+	{ 0, 0, 1024, FS_UNUSED, 8, 0 },	/* e */
+	{ 0, 0, 1024, FS_UNUSED, 8, 0 },	/* f */
+	{ 0, 0, 1024, FS_UNUSED, 8, 0 },	/* g */
+	{ 0, 0, 1024, FS_UNUSED, 8, 0 }		/* h */
+};
+
+void
+pcbioslabel(lp)
+	register struct disklabel *lp;
+{
+	struct diskgeom dg;
+	register struct partition *pp;
+	register int i, part, layout, def, curcyl, ncyl, spc;
+	register int badsecttable, threshold;
+	register char *cp;
+	int numcyls[PCNPARTS], startcyl[PCNPARTS], dpart[PCNPARTS];
+
+	if (dkfd < 0 || ioctl(dkfd, DIOCGGEOM, (char *)&dg) < 0) {
+		perror("ioctl DIOCGGEOM");
+		exit(1);
+	}
+	if (dg.dg_nsectors == 0 || dg.dg_ntracks == 0 ||
+	    dg.dg_ncylinders == 0) {
+		fprintf(stderr, "%s: the drive reports no CHS geometry\\n",
+		    dkname);
+		exit(1);
+	}
+	spc = dg.dg_nsectors * dg.dg_ntracks;
+	ncyl = dg.dg_ncylinders;
+	if (dg.dg_secperunit != 0 && (u_long)ncyl * spc > dg.dg_secperunit)
+		ncyl = dg.dg_secperunit / spc;
+
+	badsecttable = dg.dg_nsectors + roundup(126, dg.dg_nsectors);
+	threshold = howmany(badsecttable, spc);
+
+	for (def = 0; def < 4; def++) {
+		curcyl = 0;
+		for (part = PCPART('a'); part < PCNPARTS; part++)
+			curcyl += howmany(pcbios_defpart[def][part], spc);
+		if (curcyl < ncyl - threshold)
+			break;
+	}
+	if (def >= 4) {
+		fprintf(stderr,
+		    "%s: disk too small for the standard partitions\\n",
+		    dkname);
+		exit(1);
+	}
+
+	for (part = 0; part < PCNPARTS; part++)
+		dpart[part] = pcbios_defpart[def][part];
+	curcyl = 0;
+	for (part = 0; part < PCNPARTS; part++) {
+		numcyls[part] = 0;
+		if (dpart[part] == 0)
+			continue;
+		numcyls[part] = howmany(dpart[part], spc);
+		curcyl += numcyls[part];
+	}
+	numcyls[PCPART('f')] = ncyl - curcyl;
+	numcyls[PCPART('g')] = numcyls[PCPART('d')] +
+	    numcyls[PCPART('e')] + numcyls[PCPART('f')];
+	numcyls[PCPART('c')] = ncyl;
+	dpart[PCPART('f')] = numcyls[PCPART('f')] * spc - badsecttable;
+	dpart[PCPART('g')] = numcyls[PCPART('g')] * spc - badsecttable;
+	dpart[PCPART('c')] = numcyls[PCPART('c')] * spc;
+
+	for (i = 0; i < PCNPARTS; i++)
+		startcyl[i] = 0;
+	for (layout = 0; layout < 3; layout++) {
+		curcyl = 0;
+		for (cp = pcbios_layouts[layout]; *cp != 0; cp++) {
+			startcyl[PCPART(*cp)] = curcyl;
+			curcyl += numcyls[PCPART(*cp)];
+		}
+	}
+
+	bzero((char *)lp, sizeof(*lp));
+	lp->d_type = DTYPE_ESDI;
+	lp->d_flags = D_BADSECT;
+	(void)strncpy(lp->d_typename, "pc-bios", sizeof(lp->d_typename));
+	lp->d_secsize = dg.dg_secsize ? dg.dg_secsize : DEV_BSIZE;
+	lp->d_nsectors = dg.dg_nsectors;
+	lp->d_ntracks = dg.dg_ntracks;
+	lp->d_ncylinders = ncyl;
+	lp->d_secpercyl = spc;
+	lp->d_secperunit = ncyl * spc;
+	lp->d_rpm = 3600;
+	lp->d_interleave = 1;
+	lp->d_bbsize = BBSIZE;
+	lp->d_sbsize = BBSIZE;
+	for (part = PCNPARTS - 1; part >= 0; part--)
+		if (dpart[part] != 0)
+			break;
+	lp->d_npartitions = part + 1;
+	for (part = 0; part < lp->d_npartitions; part++) {
+		if (dpart[part] == 0)
+			continue;
+		pp = &lp->d_partitions[part];
+		pp->p_size = dpart[part];
+		pp->p_offset = spc * startcyl[part];
+		pp->p_fsize = pcbios_defparam[part].p_fsize;
+		pp->p_fstype = pcbios_defparam[part].p_fstype;
+		pp->p_frag = pcbios_defparam[part].p_frag;
+		pp->p_cpg = pcbios_defparam[part].p_cpg;
+	}
+}
+#endif /* i386 */
 
 writelabel(f, boot, lp)
 	int f;

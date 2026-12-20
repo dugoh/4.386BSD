@@ -17,7 +17,26 @@ struct ar_hdr {
 long	ar_date;
 long	ar_size;
 
-#ifdef vax
+/*
+ *	PORT: i386 IS IN THIS BRANCH, and it is the identity for the same
+ *	reason the VAX is.
+ *
+ *	`fixshort' converts a PDP-11 word to this machine's byte order, and
+ *	ar11 reads PDP-11 archives.  The VAX needs no conversion because it
+ *	is little-endian like the PDP-11; so is the i386.
+ *
+ *	Without the alternative the macro is UNDEFINED here, so
+ *
+ *		static short mbuf = fixshort(ARMAG);
+ *
+ *	becomes an implicit function call in a static initialiser:
+ *
+ *		"ar11.c", line 300: illegal initialization
+ *		"ar11.c", line 300: cannot recover from earlier errors
+ *
+ *	which reads like a compiler limitation and is a missing #define.
+ */
+#if defined(vax) || defined(i386)
 #define	fixshort(s)	(s)
 #define	mklong(sp)	(((sp)[0] << 16) + (sp)[1])
 #define unmklong(sp,l)	{ sp[0] = l >> 16; sp[1] = l & 0177777; }

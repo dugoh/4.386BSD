@@ -20,7 +20,7 @@
  *	(see rand(3))
  */
 
-#if	defined(vax) || defined(tahoe)
+#if	defined(vax) || defined(tahoe) || defined(i386)
 #define	RANDMAX		2147483647
 #else	vax || tahoe
 #if	pdp11

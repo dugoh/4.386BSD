@@ -65,7 +65,11 @@ disks.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
 disks.o: /usr/include/sys/file.h /usr/include/sys/dkstat.h
 disks.o: /usr/include/netinet/in.h /usr/include/arpa/inet.h
 disks.o: /usr/include/sys/buf.h /usr/include/ctype.h
-disks.o: /usr/include/vaxuba/ubavar.h /usr/include/vaxmba/mbavar.h
+# 4.3BSD's list also names /usr/include/vaxuba/ubavar.h and
+# vaxmba/mbavar.h.  disks.c includes them under #ifdef vax only (its i386
+# arm is a separate block), and an i386 /usr/include has no vaxuba or
+# vaxmba directory, so make stops with "Don't know how to make" instead of
+# building systat.
 fetch.o: fetch.c systat.h /usr/include/netdb.h /usr/include/nlist.h
 fetch.o: /usr/include/signal.h /usr/include/machine/trap.h
 fetch.o: /usr/include/curses.h /usr/include/stdio.h /usr/include/sgtty.h

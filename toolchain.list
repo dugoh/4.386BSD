@@ -1,0 +1,376 @@
+#
+# The development toolchain, and the helper files commands read at fixed
+# paths -- one row per file.
+#
+#	<artifact name>	<install path>
+#
+# This is a separate list from userland.list because these are not userland
+# programs: they live in /lib and /bin under names the compiler looks for,
+# they are built by their own stages in runner.sh (cpp needs yacc, ccom is
+# the compiler, as and ld are the assembler and linker), and an installed
+# system without them cannot compile anything at all.  The same is true of
+# the data tables and helper binaries further down (gprof.flat/callg, the
+# tmac macro files, refer's mkey/inv/hunt): a command names them by absolute
+# path under /usr/lib, so they are shipped at that path from this list.
+#
+# The artifact names are what runner.sh leaves in /usr/tmp/results/bin/ and
+# what postcommit.sh copies into vax386/build/.  The install paths are what
+# cc(1) actually names, from bin/cc.c:
+#
+#	cpp = "/lib/cpp"	ccom = "/lib/ccom"
+#	as  = "/bin/as"		ld   = "/bin/ld"
+#	crt0 = "/lib/crt0.o"
+#
+# so these are not a layout of our choosing; they are where the driver looks.
+#
+cc	/bin/cc
+cpp	/lib/cpp
+ccom	/lib/ccom
+as	/bin/as
+ld	/bin/ld
+crt0.o	/lib/crt0.o
+#
+# libc.a, because `ld' is asked for -lc by every link and finds it in
+# /usr/lib.  Without it cc compiles and assembles and then cannot link,
+# which reads as "cc is broken" rather than "the library is missing".
+#
+libc.a	/usr/lib/libc.a
+#
+# libc_p.a, mcrt0.o AND gcrt0.o: the profiling build of the library and
+# the two entry points that start it.  cc -p looks for /lib/mcrt0.o and
+# links /usr/lib/libc_p.a; cc -pg looks for /usr/lib/gcrt0.o and the
+# same profiled archive.  Without these three a -p or -pg compile that
+# otherwise succeeds fails at the link with "cannot open".
+#
+# mcrt0.o and gcrt0.o are relocatable links of moncrt0.o with mon.o or
+# gmon.o (i386/csu/Makefile), and runner.sh builds them with crt0.o in
+# the CRT stage.  libc_p.a comes from the parent lib/libc Makefile's
+# libc_p.a target, where each subdirectory compiles its profiled set.
+#
+libc_p.a	/usr/lib/libc_p.a
+mcrt0.o	/lib/mcrt0.o
+gcrt0.o	/usr/lib/gcrt0.o
+#
+# gprof.flat and gprof.callg are the two format descriptions gprof(1)
+# reads from /usr/lib at run time.  Without them gprof prints "No such
+# file or directory" for each and still profiles; with them the report
+# is the release's.  They are source data, copied by runner.sh beside
+# the gprof binary.
+#
+gprof.flat	/usr/lib/gprof.flat
+gprof.callg	/usr/lib/gprof.callg
+#
+# The roff, refer, calendar, sendbug and vgrind helpers.  Each is named by
+# absolute path by a command now on the medium:
+#
+#	calendar	/usr/lib/calendar	calendar.sh runs it from PATH
+#	refer_mkey	/usr/lib/refer/mkey	indxbib, refer, whatabout
+#	refer_inv	/usr/lib/refer/inv	indxbib
+#	refer_hunt	/usr/lib/refer/hunt	lookbib, refer
+#	vfontedpr	/usr/lib/vfontedpr	vgrind
+#	bugfiler	/usr/lib/bugfiler	sendbug's mail-side receiver
+#
+# Their artifact names are not the installed names where the installed name
+# is already a userland row (calendar is the script at /usr/bin/calendar)
+# or contains a subdirectory (mkey lives in /usr/lib/refer).
+#
+calendar_bin	/usr/lib/calendar
+refer_mkey	/usr/lib/refer/mkey
+refer_inv	/usr/lib/refer/inv
+refer_hunt	/usr/lib/refer/hunt
+vfontedpr	/usr/lib/vfontedpr
+bugfiler	/usr/lib/bugfiler
+#
+# Data files the same commands read: refer's tmac.bib, vgrind's vgrindefs
+# and tmac.vgrind, sendbug's bugformat.
+#
+tmac.bib	/usr/lib/tmac/tmac.bib
+tmac.vgrind	/usr/lib/tmac/tmac.vgrind
+vgrindefs	/usr/lib/vgrindefs
+bugformat	/usr/lib/bugformat
+#
+# THE SPELL AND DICTION HELPERS AND DATA.
+#
+#	spell.sh runs /usr/lib/spell (the binary) over /usr/dict/hstop and
+#	/usr/dict/hlista; indxbib/refer-like tools aside, spellin makes the
+#	hash tables from the word lists on the build guest (a VAX-native
+#	spellin, since the table format is the same short array on both
+#	machines).  diction.sh runs /usr/lib/dprog with /usr/lib/dict.d;
+#	style.sh pipes through /usr/lib/style1, style2 and style3; explain
+#	reads /usr/lib/explain.d.  The word lists live in /usr/dict and its
+#	special/ subdirectory, as the release's spell Makefile installs them.
+#
+spell_bin	/usr/lib/spell
+dprog	/usr/lib/dprog
+style1	/usr/lib/style1
+style2	/usr/lib/style2
+style3	/usr/lib/style3
+dict.d	/usr/lib/dict.d
+explain.d	/usr/lib/explain.d
+words	/usr/dict/words
+american	/usr/dict/american
+british	/usr/dict/british
+stop	/usr/dict/stop
+README	/usr/dict/README
+special.4bsd	/usr/dict/special/4bsd
+special.math	/usr/dict/special/math
+hlist	/usr/dict/hlist
+hlista	/usr/dict/hlista
+hlistb	/usr/dict/hlistb
+hstop	/usr/dict/hstop
+#
+# THE PRINT-SPOOLER DAEMON AND FILTER.  lpr/lpq/lprm/lpc (userland.list)
+# talk to /usr/lib/lpd through the socket in /usr/spool/lpd, and printcap's
+# `of=' names /usr/lib/lpf.  Both are built from usr.lib/lpr's own sources
+# and installed by the release's Makefile at these paths (L1SRCS for lpd,
+# filters/lpf.c for lpf); they live in /usr/lib, not the four command
+# directories, so they are toolchain.list rows rather than userland rows.
+#
+lpd	/usr/lib/lpd
+lpf	/usr/lib/lpf
+#
+# diff3's engine (what the /usr/bin/diff3 shell driver execs) and
+# units(1)'s table (the dfile units.c compiles in).  Both are fixed
+# paths the programs name themselves, not layout choices.
+#
+diff3_bin	/usr/lib/diff3
+units.lib	/usr/lib/units
+#
+# sccs.hf is what sccshelp(1) reads from /usr/lib/sccs.hf; the
+# usr.bin/sccscmds top Makefile installs it there.
+#
+sccs.hf		/usr/lib/sccs.hf
+#
+# atrun is the at(1) timing daemon, installed by usr.bin/at/Makefile at
+# /usr/lib/atrun; the medium's at, atq and atrm (userland.list) write
+# the spool it empties.  structure and beautify are the two workers of
+# struct(1), installed by usr.bin/struct/Makefile at
+# /usr/lib/struct/structure and /usr/lib/struct/beautify; the /usr/bin
+# struct shell driver runs them by those paths.
+#
+atrun		/usr/lib/atrun
+structure	/usr/lib/struct/structure
+beautify	/usr/lib/struct/beautify
+#
+# THE ROFF TABLES.  nroff(1) reads its compiled terminal driving tables
+# from /usr/lib/term, and troff(1) its font width tables from
+# /usr/lib/font.  They are a.out OBJECTS -- the first 8 words are the
+# header and the tables live at a fixed offset -- so runner.sh compiles
+# the release's tab*.c and ft*.c to .o and these rows carry them as
+# artifacts.  The eight term aliases and the four font links are the
+# release's nroff_term and troff_font link rules; ftCI is a copy of
+# ftCK as linkrc makes it.
+#
+term_tab300-12	/usr/lib/term/tab300-12
+term_tab300	/usr/lib/term/tab300
+term_tab302-12	/usr/lib/term/tab302-12
+term_tab302	/usr/lib/term/tab302
+term_tab37	/usr/lib/term/tab37
+term_tab382-12	/usr/lib/term/tab382-12
+term_tab382	/usr/lib/term/tab382
+term_tab450-12	/usr/lib/term/tab450-12
+term_tab450	/usr/lib/term/tab450
+term_tab833-12	/usr/lib/term/tab833-12
+term_tab833	/usr/lib/term/tab833
+term_tabepson	/usr/lib/term/tabepson
+term_tabitoh	/usr/lib/term/tabitoh
+term_tabitoh12	/usr/lib/term/tabitoh12
+term_tablpr	/usr/lib/term/tablpr
+term_tabnec-t	/usr/lib/term/tabnec-t
+term_tabnec	/usr/lib/term/tabnec
+term_tabnec12	/usr/lib/term/tabnec12
+term_tabnec25-t	/usr/lib/term/tabnec25-t
+term_tabqume	/usr/lib/term/tabqume
+term_tabqume12	/usr/lib/term/tabqume12
+term_tabx-ecs	/usr/lib/term/tabx-ecs
+term_tabx-ecs12	/usr/lib/term/tabx-ecs12
+term_tabxerox	/usr/lib/term/tabxerox
+term_tabxerox12	/usr/lib/term/tabxerox12
+term_tabtn300	/usr/lib/term/tabtn300
+term_tabcrt	/usr/lib/term/tabcrt
+term_tab300s	/usr/lib/term/tab300s
+term_tab300s-12	/usr/lib/term/tab300s-12
+term_tabdtc	/usr/lib/term/tabdtc
+term_tabdtc12	/usr/lib/term/tabdtc12
+term_tabipsi	/usr/lib/term/tabipsi
+term_tabipsi12	/usr/lib/term/tabipsi12
+font_ftB	/usr/lib/font/ftB
+font_ftBC	/usr/lib/font/ftBC
+font_ftC	/usr/lib/font/ftC
+font_ftCE	/usr/lib/font/ftCE
+font_ftCI	/usr/lib/font/ftCI
+font_ftCK	/usr/lib/font/ftCK
+font_ftCS	/usr/lib/font/ftCS
+font_ftCW	/usr/lib/font/ftCW
+font_ftG	/usr/lib/font/ftG
+font_ftGI	/usr/lib/font/ftGI
+font_ftGM	/usr/lib/font/ftGM
+font_ftGR	/usr/lib/font/ftGR
+font_ftI	/usr/lib/font/ftI
+font_ftL	/usr/lib/font/ftL
+font_ftLI	/usr/lib/font/ftLI
+font_ftPA	/usr/lib/font/ftPA
+font_ftPB	/usr/lib/font/ftPB
+font_ftPI	/usr/lib/font/ftPI
+font_ftR	/usr/lib/font/ftR
+font_ftS	/usr/lib/font/ftS
+font_ftSB	/usr/lib/font/ftSB
+font_ftSI	/usr/lib/font/ftSI
+font_ftSM	/usr/lib/font/ftSM
+font_ftUD	/usr/lib/font/ftUD
+font_ftXM	/usr/lib/font/ftXM
+font_ftH	/usr/lib/font/ftH
+font_ftHI	/usr/lib/font/ftHI
+font_ftHM	/usr/lib/font/ftHM
+font_ftFD	/usr/lib/font/ftFD
+#
+# The tmac macros: nroff/troff -man, -ms and -me read them from
+# /usr/lib/tmac.  Plain text from the release tree, copied by runner.sh.
+#
+tmac.an	/usr/lib/tmac/tmac.an
+tmac.an.new	/usr/lib/tmac/tmac.an.new
+tmac.an6n	/usr/lib/tmac/tmac.an6n
+tmac.an6t	/usr/lib/tmac/tmac.an6t
+tmac.s	/usr/lib/tmac/tmac.s
+tmac.scover	/usr/lib/tmac/tmac.scover
+tmac.sdisp	/usr/lib/tmac/tmac.sdisp
+tmac.skeep	/usr/lib/tmac/tmac.skeep
+tmac.srefs	/usr/lib/tmac/tmac.srefs
+tmac.e	/usr/lib/tmac/tmac.e
+#
+# libm.a, and the reason it is a row rather than a note: Fortran needs it.
+# sqrt, sin, cos, atan, exp, log and pow are what an F77 program calls, and
+# without an archive on the target every one of those is an undefined symbol
+# at link time.  The library already exists -- runner.sh builds it from
+# 4.3BSD's usr.lib/libm on every pass and ps(1) links it for the %CPU column
+# -- so this row only makes it reachable by a program the user compiles.
+#
+# It is 4.3BSD's libm, built by this port's compiler, and the parts that were
+# VAX-specific (support.s, infnan) were handled when ps first linked it.  The
+# full port for Fortran is separate work; this is the archive as it stands.
+#
+libm.a	/usr/lib/libm.a
+#
+# THE THREE ARCHIVES THE COMMAND MAKEFILES NAME AS PREREQUISITES.
+#
+#	Each of these is a real dependency in the release's own Makefiles,
+#	not a linking convenience:
+#
+#		ucb/compress:  compress: compress.o ${LIBC} ${LIBZ}
+#		               LIBZ = /usr/lib/libz.a
+#		ucb/more:      more: ... ${LIBTERM}
+#		usr.bin/tip:   tip: ... ${LIBACU}
+#
+#	make will not run a recipe while a prerequisite cannot be made.  So
+#	on a disk without /usr/lib/libz.a, `make -k' in ucb/ prints
+#
+#		Don't know how to make /usr/lib/libz.a
+#		`all' not remade because of errors
+#
+#	and compress is silently not built -- the same failure this port
+#	has already paid for twice with /lib/libc.a.  All three archives are
+#	built by the same runner.sh loop that builds libm, so these rows only
+#	make them reachable on an installed disk.
+#
+libz.a		/usr/lib/libz.a
+libterm.a	/usr/lib/libterm.a
+libacu.a	/usr/lib/libacu.a
+#
+# libln.a.  usr.lib/libln installs it and then makes `libl.a' a LINK to it
+# (its Makefile:26); diction and games/atc link `-ll' -- libl.a -- and a
+# disk without the link answers "ld:-ll: cannot open", which silently
+# leaves style1, style2 and style3 unbuilt.
+#
+#	ONLY libln.a IS A ROW HERE.  libl.a is a link, not an artifact, and
+#	this list is what runner.sh leaves in results/ -- a row for a file
+#	nothing produces would be reported as "not built" on every run.
+#	/etc/get makes the link, which is where the release makes it too.
+#
+libln.a		/usr/lib/libln.a
+#
+# THE FORTRAN COMPILER: f77, its two passes, and its two runtime libraries.
+#
+# These are installed paths for a different reason than the C ones: f77's
+# own drivedefs.h NAMES them.  PASS1NAME is /usr/lib/f77pass1 and PASS2NAME
+# is /lib/f1, so a driver that cannot find them there fails on its first run
+# with "can't open /usr/lib/f77pass1" -- which reads as a broken driver
+# rather than a missing installation.  The release installs to exactly these
+# paths (its f77pass1/Makefile says `install ... /usr/lib/f77pass1', the
+# pcc Makefile says `f1 ... /lib/f1') and this port keeps them.
+#
+# f77pass1, f1 and f77 are I386 PROGRAMS, built by the port's own compiler --
+# not the VAX binaries the gate uses to build everything else.  That
+# distinction is the whole of F6: a VAX f77pass1 runs on the build guest and
+# produces i386 assembly, and an installed i386 system has no VAX to run it
+# on.  runner.sh's "cross f77" stage builds the three.
+#
+# libF77.a and libI77.a are what drivedefs.h's liblist ASKS FOR: "-lF77" and
+# "-lI77" are searched in /usr/lib, so a Fortran program links against them
+# only if they are there.  They are the archives F5a built -- 130 and 34
+# members -- not the release's, because these are the port's objects.
+#
+f77		/usr/bin/f77
+f77pass1	/usr/lib/f77pass1
+f1		/lib/f1
+libF77.a	/usr/lib/libF77.a
+libI77.a	/usr/lib/libI77.a
+#
+# libg.a is the debugging archive.  4.3BSD's `cc -g' adds `-lg' so that a
+# program compiled for debugging links the routines the debugger calls
+# through; this port's cc does not yet, and says so where it declines
+# (usr/src/bin/cc.c).  The archive is installed anyway, because a -lg on
+# a command line must not fail for want of a file, and because libI77's
+# f77_abort.c reads __lg_flag to decide whether an abort should leave a core
+# file -- the flag is a common without this archive and a real 1 with it.
+#
+libg.a		/usr/lib/libg.a
+#
+# BERKELEY PASCAL: the files pi and px look for at fixed paths.
+#
+#	pi's config.h names /usr/lib/px_header (the OMAGIC loader that
+#	execs px), /usr/lib/pi3.1strings (the mkstr-built error messages)
+#	and /usr/lib/how_pi; px links -lpc -> /usr/lib/libpc.a.  All four
+#	are rows here for the same reason f77's passes are: a driver that
+#	finds its interpreter but not its library is a half-installed tool.
+#
+#	/usr/lib/px_header is PADDED to pi's HEADER_BYTES (16384 in
+#	usr/src/ucb/pascal/src/objfmt.h).  pi reads that many bytes from
+#	the header and embeds them in every obj; the padding is written by
+#	runner.sh (and by utilities/Makefile on install) so the installed
+#	file is the right size.
+#
+px_header	/usr/lib/px_header
+pi3.1strings	/usr/lib/pi3.1strings
+how_pi		/usr/lib/how_pi
+#
+# pxp prints /usr/lib/how_pxp when it is run with no arguments, the
+# same way pi cats how_pi (pxp main.c: execl /bin/cat how_pxp).
+#
+how_pxp		/usr/lib/how_pxp
+libpc.a		/usr/lib/libpc.a
+#
+# yaccpar, which yacc(1) reads at run time from a FIXED path -- files:
+# `# define PARSER "/usr/lib/yaccpar"` -- and copies into the y.tab.c it
+# writes.  Without it yacc runs, fails at line 4 of its first real input,
+# and says "fatal error: cannot find parser /usr/lib/yaccpar".  It is C
+# source text, not a binary, which is why it is here rather than in
+# userland.list; upstream's install puts it in /usr/lib for the same reason.
+#
+yaccpar	/usr/lib/yaccpar
+#
+# lex's driver tables.  lex(1) reads one of these at run time -- always, not
+# only under -C -- and without it says "Lex driver missing, file
+# /usr/lib/lex/ncform" on the first specification it is given.  Upstream
+# installs both under /usr/lib/lex.
+#
+ncform	/usr/lib/lex/ncform
+nrform	/usr/lib/lex/nrform
+#
+# /usr/include is NOT in this list, because it is not an artifact: it is a
+# whole tree (300 files), staged on the build guest as results/include.tar
+# and planted by mkmedia.py.  A row here names one file at one path, and
+# listing headers one by one is the hand-kept list that used to drift.
+#
+# yaccpar and lex's driver tables ARE rows, because each is a single file at
+# a fixed path that a program reads at run time.
+#

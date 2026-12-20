@@ -7,6 +7,20 @@
  */
 
 /*
+ * Included more than once, harmlessly.
+ *
+ * 4.3BSD's headers have no include guards, which is fine while each one is
+ * pulled in by exactly one route.  This port installs them for userland, and
+ * there the routes multiply: user.h includes namei.h, namei.h includes this
+ * header, and ufs_subr.c's own list -- compiled for userland by fsck, and by
+ * the chk_userh4 probe -- includes it directly as well.  Without a guard the
+ * structure is declared twice and PCC answers "redeclaration".
+ */
+#ifndef	_INODE_
+#define	_INODE_
+
+
+/*
  * The I node is the focus of all file activity in UNIX.
  * There is a unique inode allocated for each active file,
  * each current directory, each mounted-on file, text file, and the root.
@@ -70,7 +84,7 @@ struct dinode {
 #define	i_uid		i_ic.ic_uid
 #define	i_gid		i_ic.ic_gid
 /* ugh! -- must be fixed */
-#if defined(vax) || defined(tahoe)
+#if defined(vax) || defined(tahoe) || defined(i386)
 #define	i_size		i_ic.ic_size.val[0]
 #endif
 #define	i_db		i_ic.ic_db
@@ -92,7 +106,7 @@ struct dinode {
 #define	di_nlink	di_ic.ic_nlink
 #define	di_uid		di_ic.ic_uid
 #define	di_gid		di_ic.ic_gid
-#if defined(vax) || defined(tahoe)
+#if defined(vax) || defined(tahoe) || defined(i386)
 #define	di_size		di_ic.ic_size.val[0]
 #endif
 #define	di_db		di_ic.ic_db
@@ -196,3 +210,5 @@ ino_t	dirpref();
 		(ip)->i_flag &= ~(IACC|IUPD|ICHG); \
 	} \
 }
+
+#endif /* _INODE_ */

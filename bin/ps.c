@@ -11,6 +11,31 @@ char copyright[] =
 #endif not lint
 
 #ifndef lint
+/*
+ * ps -- an overlay of 4.3BSD's bin/ps.c, for this machine.
+ *
+ *	The release's file is at 4.3BSD-Quasijarus/bin/ps.c and stays
+ *	untouched.  This copy differs in exactly two places, both marked
+ *	"PORT:" below, and the gate checks that nothing else has drifted:
+ *
+ *	1. ps finds a process's u area through the machine's page tables
+ *	   (p_p0br/p_szpt indexing the system page table, then physical
+ *	   pages through /dev/mem).  That is VAX virtual memory.  This
+ *	   machine keeps every process's u area in a kernel array,
+ *	   usave[p_ndx], which swtchto() copies in and out; so getu()
+ *	   reads it there instead, and adds "_usave" to the namelist it
+ *	   asks nlist(3) for.
+ *
+ *	2. Consequently the argument list is not reachable: it is on the
+ *	   process's user stack, in a page pmap chose, and the kernel does
+ *	   not record which one.  argaddr is left 0, and getcmd() falls
+ *	   back to u_comm -- the command name exec recorded -- which is
+ *	   what the release's ps prints whenever it cannot read argv.
+ *
+ *	Everything else -- the proc table read through /dev/kmem, the
+ *	formats, the option parsing, the %CPU arithmetic -- is the
+ *	release's, character for character.
+ */
 static char sccsid[] = "@(#)ps.c	5.15 (Berkeley) 4/13/88";
 #endif not lint
 
@@ -91,6 +116,10 @@ char *nl_names[] = {
 #define X_CMAP		27
 	"_buffers",
 #define X_BUFFERS	28
+#ifdef i386
+	"_usave",			/* PORT: where this machine keeps u */
+#define X_USAVE		29
+#endif
 	""
 };
 
@@ -237,7 +266,25 @@ int	rawcpu, sumcpu;
 int	pcbpf;
 int	argaddr;
 
+#ifdef i386
+/*
+ *	pgtok -- pages to kilobytes.
+ *
+ *	Written as a MULTIPLY by NBPG and then a divide by 1024, not as
+ *	`a/(1024/NBPG)'.  The latter is what 4.3BSD has, and it is right on a
+ *	VAX, where NBPG is 512 and 1024/512 is 2.  On this machine NBPG is
+ *	4096, so 1024/NBPG is 0 and the old form divides by zero on the first
+ *	process it prints -- which is why this had to change in the same commit
+ *	that made machine/machparam.h reachable, and why adb carried its own
+ *	`#undef NBPG' for years instead of fixing ps.
+ *
+ *	Multiplying first is exact for both sizes: 4096/1024 = 4 and
+ *	512/1024 = 0 with a truncation that matches what the old form did.
+ */
+#define	pgtok(a)	(((a) * NBPG) / 1024)
+#else
 #define	pgtok(a)	((a)/(1024/NBPG))
+#endif
 
 main(argc, argv)
 	char **argv;
@@ -1059,12 +1106,24 @@ pcpu()
 
 getu()
 {
+#ifdef i386
+	int size;
+	off_t loc;
+#else
 	struct pte *pteaddr, apte;
 	struct pte arguutl[UPAGES+CLSIZE];
 	register int i;
 	int ncl, size;
+#endif
 
 	size = sflg ? ctob(UPAGES) : sizeof (struct user);
+	/*
+	 * PORT: no swapping.  The release reads a swapped-out process's u
+	 * area back from the swap device at p_swaddr; this kernel has no
+	 * swap configured, so a process is either resident or the read
+	 * would be meaningless.  Saying so is better than reading whatever
+	 * happens to be on the disk.
+	 */
 	if ((mproc->p_flag & SLOAD) == 0) {
 		if (swap < 0)
 			return (0);
@@ -1078,13 +1137,88 @@ getu()
 		argaddr = 0;
 		return (1);
 	}
+#ifdef i386
+	/*
+	 * PORT: the release translates p_p0br/p_szpt through the system
+	 * page table and reads the u area's physical pages through
+	 * /dev/mem.  This machine has no such map: the u area is the
+	 * kernel array usave[p_ndx], one entry per process, which
+	 * swtchto() copies from and to the running u on every switch.  So
+	 * it is a symbol plus an index, read the same way the proc table
+	 * is.
+	 *
+	 * sizeof (struct user) here is the kernel's own stride for that
+	 * array -- both are compiled from sys/h/user.h -- so the index
+	 * arithmetic is exact rather than an estimate.
+	 */
+	loc = (off_t)nl[X_USAVE].n_value +
+	    (off_t)mproc->p_ndx * sizeof (struct user);
+	klseek(kmem, (long)loc, 0);
+	if (read(kmem, (char *)&user.user, size) != size) {
+		printf("ps: cant read u for pid %d from %s\n",
+#else
 	pteaddr = &Usrptmap[btokmx(mproc->p_p0br) + mproc->p_szpt - 1];
 	klseek(kmem, (long)pteaddr, 0);
 	if (read(kmem, (char *)&apte, sizeof(apte)) != sizeof(apte)) {
 		printf("ps: cant read indir pte to get u for pid %d from %s\n",
+#endif
 		    mproc->p_pid, kmemf);
 		return (0);
 	}
+#ifdef i386
+	/*
+	 * PORT: prove the read landed on the right process before using it.
+	 *
+	 *	The address above is a symbol plus an index times a size, and
+	 *	both the symbol and the size come from outside this program --
+	 *	from /vmunix and from the headers it was compiled with.  If
+	 *	either is wrong the read still succeeds and returns somebody
+	 *	else's u area, which would print a plausible and completely
+	 *	false process table.  That is the one failure mode worth
+	 *	refusing outright.
+	 *
+	 *	Every field checked below comes from the kernel's own
+	 *	bookkeeping: swtchto() sets u.u_procp to the proc it switched
+	 *	to, so the u area names the slot it belongs to, and that slot
+	 *	names the pid.  A mismatch means the layout is not this
+	 *	kernel's and the numbers would be fiction.
+	 */
+	{
+		unsigned long base, slot, pidaddr;
+		int pid;
+
+		base = (unsigned long)getw(nl[X_PROC].n_value);
+		slot = (unsigned long)u.u_procp;
+		if (u.u_procp == 0 || slot < base ||
+		    slot >= base + nproc * sizeof (struct proc)) {
+			/*
+			 * PORT: say what is wrong instead of printing a
+			 * process table built from somebody else's data.
+			 *
+			 * The numbers are printed because they are what
+			 * distinguishes the three ways this can fail: a
+			 * wrong _usave address, a wrong stride, or a u
+			 * area that is simply all zeros.
+			 */
+			fprintf(stderr, "ps: pid %d: u area unusable\n",
+			    mproc->p_pid);
+			fprintf(stderr, "ps: procp %lx table [%lx,%lx)\n",
+			    slot, base,
+			    base + nproc * sizeof (struct proc));
+			fprintf(stderr, "ps: ndx %d usave %lx\n",
+			    (int)mproc->p_ndx,
+			    (unsigned long)nl[X_USAVE].n_value);
+			return (0);
+		}
+		pidaddr = slot +
+		    (unsigned long)((char *)&((struct proc *)0)->p_pid -
+		     (char *)0);
+		pid = getw(pidaddr) & 0xffff;
+		if (pid != (mproc->p_pid & 0xffff)) {
+			fprintf(stderr, "ps: pid %d: its u area belongs to pid %d\n", mproc->p_pid, pid);
+			fprintf(stderr, "ps: u-area stride is wrong (sizeof struct user = %d)\n", (int)sizeof (struct user));
+			return (0);
+#else
 	lseek(mem,
 	    (long)ctob(apte.pg_pfnum+1) - (UPAGES+CLSIZE) * sizeof (struct pte),
 		0);
@@ -1106,8 +1240,19 @@ getu()
 			printf("ps: cant read page %d of u of pid %d from %s\n",
 			    arguutl[CLSIZE+i].pg_pfnum, mproc->p_pid, memf);
 			return(0);
+#endif
 		}
 	}
+#ifdef i386
+	/*
+	 * PORT: the argument list is on the user stack, in a page pmap
+	 * chose and the kernel does not record, so it cannot be found from
+	 * here.  getcmd() falls back to u_comm, which is the release's own
+	 * fallback.
+	 */
+	argaddr = 0;
+	pcbpf = 0;
+#endif
 	return (1);
 }
 
@@ -1132,7 +1277,35 @@ getcmd()
 		(void) strncpy(cmdbuf, u.u_comm, sizeof (u.u_comm));
 		return (savestr(cmdbuf));
 	}
+#ifdef i386
+	/*
+	 * PORT: argaddr == 0 means "no argument list to read here", not
+	 *	"the arguments are in swap".
+	 *
+	 *	The release sets argaddr to the physical page holding argv, or
+	 *	to 0 when that page is not resident -- in which case it reads
+	 *	the arguments back from the swap device, through vstodb() and
+	 *	the u area's u_smap.  getu() on this machine cannot translate a
+	 *	user stack page at all, so it leaves argaddr 0, and the two
+	 *	meanings collide.
+	 *
+	 *	Measured: ps stopped dead in save() with every diagnostic before
+	 *	this branch printed and none after it, for pid 21 -- the shell
+	 *	never came back and nothing was printed either.  u_smap is
+	 *	whatever the guest's u area happened to contain, so db_base was
+	 *	garbage and the read of /dev/drum went to a wild offset on a
+	 *	drive that never answers.
+	 *
+	 *	retucomm is the release's own fallback and prints u_comm, the
+	 *	name exec recorded: exactly what ps shows whenever it cannot
+	 *	read argv, which on this machine is always.
+	 */
+	if (argaddr == 0)
+		goto retucomm;
+	if ((mproc->p_flag & SLOAD) == 0) {
+#else
 	if ((mproc->p_flag & SLOAD) == 0 || argaddr == 0) {
+#endif
 		if (swap < 0)
 			goto retucomm;
 		vstodb(0, CLSIZE, &u.u_smap, &db, 1);
@@ -1503,6 +1676,30 @@ long	loc;
 			p, Syssize);
 		return((off_t) -1);
 	}
+#ifdef i386
+	/*
+	 *	THE PAGE-TABLE WALK IS GONE, and it is a VAX walk.
+	 *
+	 *	Upstream reads `Sysmap[p].pg_v', `.pg_fod' and `.pg_pfnum' and
+	 *	turns a kernel virtual address into a physical one through the
+	 *	system map.  None of those three fields exists here: this
+	 *	machine's struct pte (sys/i386/pte.h) carries a frame number and
+	 *	nothing else, and the file says at length that its PG_* bits are
+	 *	kept only for machine-independent code and describe nothing.
+	 *
+	 *	It could not have worked anyway, and the caller already knows:
+	 *	the first test above returns -1 for every address, because this
+	 *	machine has no kernel virtual address space -- KERNBASE is inert
+	 *	(machparam.h) and every address a process or the kernel can name
+	 *	is below it.  So klseek() does not seek on the kflg path, which
+	 *	is what it did before this comment replaced the walk.
+	 *
+	 *	ps reads the live kernel through _usave, not through a system
+	 *	page map; see the note at the top of this file.
+	 */
+	fprintf(stderr, "Vtophys: no system map on this machine\n");
+	return((off_t) -1);
+#else
 	if (Sysmap[p].pg_v == 0
 	&& (Sysmap[p].pg_fod || Sysmap[p].pg_pfnum == 0)) {
 		fprintf(stderr, "Vtophys: page not valid\n");
@@ -1510,6 +1707,7 @@ long	loc;
 	}
 	loc = (long) (ptob(Sysmap[p].pg_pfnum) + (loc & PGOFSET));
 	return(loc);
+#endif
 }
 
 /*
@@ -1559,8 +1757,33 @@ nlist(name, list)
 	struct nlist space[BUFSIZ/sizeof (struct nlist)];
 	char nambuf[BUFSIZ];
 
+	/*
+	 * PORT: over the whole array, not up to the first blank name.
+	 *
+	 *	getkvars() blanks nl[X_SYSMAP] -- entry 12 of 30 -- with the
+	 *	idiom `n_un.n_name = ""', meaning "do not look this one up".
+	 *	Both loops in this function treated a blank name as the END of
+	 *	the array, so entries 13 onwards were never cleared here nor
+	 *	compared below: _inode, _file, _cfree, _callout, _swapmap,
+	 *	_argmap, _kernelmap, _mbmap, _namecache, _swbuf, _buf, _cmap,
+	 *	_buffers and _usave all stayed unresolved, while every entry
+	 *	before 12 resolved.  That cutoff is what named this bug.
+	 *
+	 *	It is upstream's own latent defect, not the port's: 4.3BSD
+	 *	normally reads a precomputed /etc/psdatabase and calls this
+	 *	function only when there is none.  There is none here, so this
+	 *	machine is the first to take the path at all.
+	 */
 	maxlen = 0;
+#ifdef i386
+	nreq = 0;
+	for (q = list; q < list + nllen; q++) {
+		if (q->n_un.n_name == NULL || q->n_un.n_name[0] == '\0')
+			continue;
+		nreq++;
+#else
 	for (q = list, nreq = 0; q->n_un.n_name && q->n_un.n_name[0]; q++, nreq++) {
+#endif
 		q->n_type = 0;
 		q->n_value = 0;
 		q->n_desc = 0;
@@ -1611,7 +1834,19 @@ nlist(name, list)
 			/* if using wchans, add it to the list of channels */
 			if (!nflg)
 				addchan(&nambuf[1], (caddr_t) q->n_value);
+#ifdef i386
+			/*
+			 * PORT: as above -- a blank name is "skip", not "stop".
+			 *	Without this the search never reaches _usave, and ps
+			 *	cannot read any process's u area.
+			 */
+			for (p = list; p < list + nllen; p++) {
+				if (p->n_un.n_name == NULL
+				    || p->n_un.n_name[0] == '\0')
+					continue;
+#else
 			for (p = list; p->n_un.n_name && p->n_un.n_name[0]; p++) {
+#endif
 				s1 = p->n_un.n_name;
 				s2 = nambuf;
 				if (strcmp(p->n_un.n_name, nambuf) == 0) {

@@ -32,6 +32,23 @@
 #if tahoe
 #   include "tahoe.h"
 #endif
+/*
+ *	PORT: the machine header for this port.
+ *
+ *	gprof.h's selection above names vax, sun and tahoe and has no i386
+ *	branch, so without this block `operandenum' is undefined at the
+ *	prototype below and the whole file stops with a syntax error.
+ *
+ *	The i386 header is a different shape from the other three: it
+ *	defines the three macros the shared code reads (CALLS,
+ *	OFFSET_OF_CODE, UNITS_TO_CODE) and a minimal `operandenum' for the
+ *	prototype, and leaves the operand decoding to i386.c, which uses the
+ *	port's own instruction decoder (usr/src/lib/xdis) instead of a
+ *	per-machine mode-byte walk.
+ */
+#if i386
+#   include "i386.h"
+#endif
 
 
     /*

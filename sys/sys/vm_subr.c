@@ -1,4 +1,116 @@
 /*
+ * vm_subr.c -- 4.3BSD's text, and this machine's.
+ *
+ *	usr/src is one source tree for two machines, so a file they need
+ *	differently holds BOTH, and the machine chooses.  That is not an
+ *	invention: 4.3BSD does it in this very directory -- subr_xxx.c wraps
+ *	its whole body in `#if !defined(vax) && !defined(tahoe)'.
+ *
+ *	The #else branch is the release's file VERBATIM, so a VAX build
+ *	compiles exactly what Berkeley shipped.  Measured for vm_mem.c: the
+ *	object is byte-identical to compiling the release's file on its own
+ *	(ROADMAP 3.8).
+ *
+ *	The #if branch is this port's, unchanged from what the i386 kernel
+ *	compiled before this file grew a second half -- which is why the
+ *	i386 build is unaffected by the change.
+ */
+
+#if defined(i386)
+
+/*
+ * Copyright (c) 1982, 1986 Regents of the University of California.
+ * All rights reserved.  The Berkeley software License Agreement
+ * specifies the terms and conditions for redistribution.
+ *
+ *	@(#)vm_subr.c	7.3 (Berkeley) 4/2/87
+ */
+
+/*
+ * VM subroutines, after 4.3BSD's sys/vm_subr.c.
+ *
+ *	THE HEADER HERE USED TO LIE.  It said memory was identity mapped, that
+ *	there was one address space, and that a page table did not describe
+ *	it.  That was true when the file was written and had not been true for
+ *	several stages: there are per-process page tables, demand paging,
+ *	copy-on-write and a swapper.  Everything that gives a process an
+ *	address space now lives in vm_proc.c, where upstream keeps it.
+ *
+ *	What is left here is what upstream's vm_subr.c actually contains --
+ *	the u-area accessor -- plus vsexpand(), which upstream keeps in
+ *	vm_drum.c beside swpexpand() and which will move there when the drum's
+ *	account is settled.
+ *
+ *	Upstream's other three, vmaccess(), ptetov() and vinifod(), work on VAX
+ *	pages: they read a page's protection field, turn a pte index into a
+ *	virtual address, and fill a pte from an inode.  None of that has an
+ *	i386 meaning -- the pte layout is different, and a file page is filled
+ *	by exec reading it, not by a pte constructor -- so they are absent
+ *	rather than present and useless.
+ */
+
+#include "param.h"
+#include "systm.h"
+#include "dir.h"
+#include "user.h"
+#include "proc.h"
+#include "text.h"
+#include "vm.h"
+#include <machine/pte.h>
+
+/*
+ * uaccess -- make another process's u area readable.
+ *
+ *	Upstream builds a kernel map over process p's u-area pages and
+ *	validates it with vmaccess(), so that the caller can read another
+ *	process's u area as an ordinary structure.  Here a u area is a static
+ *	array indexed by process slot, so another process's u area is already
+ *	readable; there is no map to build and no window to open.
+ *
+ *	WHAT IS DELIBERATELY NOT DONE is copying it.  The one caller is the
+ *	vfork return path, which reads the result through vpassvm() -- and
+ *	that is a no-op here because the child never borrowed the parent's
+ *	address space (see vm_proc.c).  Copying a kilobyte of u area into a
+ *	buffer nothing reads, from a slot whose process may have exec'd or
+ *	exited, would cost time and prove nothing.
+ */
+uaccess(p, map, utl)
+	struct proc *p;
+	struct pte *map;
+	struct user *utl;
+{
+
+	(void)p;
+	(void)map;
+	(void)utl;
+}
+
+/*
+ * vsexpand -- grow or shrink a swap allocation map.
+ *
+ *	Upstream resizes the map that records which swap segments a process
+ *	owns.  This port does not have one: a page's swap slot is stored in
+ *	the page-table entry that names the page (see pmap_swapoutslot), so
+ *	there is no separate map to grow and freeing the entries frees the
+ *	slots.  Returning 0 -- "could not", in upstream's convention for this
+ *	call -- is the truth, and both callers treat it as advisory.
+ */
+int
+vsexpand(size, map, grow)
+	size_t size;
+	struct map *map;
+	int grow;
+{
+
+	(void)size;
+	(void)map;
+	(void)grow;
+	return (0);
+}
+
+#else /* vax, tahoe -- 4.3BSD's file, verbatim */
+
+/*
  * Copyright (c) 1982, 1986 Regents of the University of California.
  * All rights reserved.  The Berkeley software License Agreement
  * specifies the terms and conditions for redistribution.
@@ -123,3 +235,5 @@ vinifod(pte, fileno, ip, bfirst, count)
 		}
 	}
 }
+
+#endif /* i386 */

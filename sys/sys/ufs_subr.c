@@ -335,7 +335,19 @@ getfsx(dev)
 {
 	register struct mount *mp;
 
-	if (dev == swapdev)
+	/*
+	 *	A dev_t of 0 is "no swap device" in this kernel (swapdisable()
+	 *	sets swapdev = 0), AND it is a real device here: the medium's
+	 *	root is /dev/wd0a, which the label makes major 0, minor 0.  On
+	 *	the VAX those two never collided -- root was always ra0a or
+	 *	sd0a, never device 0 -- so upstream's bare `dev == swapdev'
+	 *	test was safe there and is wrong here: every lookup of the root
+	 *	file system claimed to be the swap slot and returned MSWAPX,
+	 *	which is out of range and reads as ENODEV.  Measured: the first
+	 *	attempt to set a quota on this machine failed with ENODEV on a
+	 *	file system that was mounted and working.
+	 */
+	if (swapdev != 0 && dev == swapdev)
 		return (MSWAPX);
 	for(mp = &mount[0]; mp < &mount[NMOUNT]; mp++)
 		if (mp->m_dev == dev)

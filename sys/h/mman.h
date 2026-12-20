@@ -10,6 +10,13 @@
 #define	PROT_READ	0x1		/* pages can be read */
 #define	PROT_WRITE	0x2		/* pages can be written */
 #define	PROT_EXEC	0x4		/* pages can be executed */
+/*
+ *	PROT_NONE is the ABSENCE of the three, and this kernel answers EINVAL
+ *	for it: the hardware has no "present but refused" state and every pte
+ *	bit is taken.  Defined so a caller can name it and so mprotect() can
+ *	test for it rather than for a bare 0.
+ */
+#define	PROT_NONE	0x0		/* no access: EINVAL here, see kern_mman.c */
 
 /* sharing types: choose either SHARED or PRIVATE */
 #define	MAP_SHARED	1		/* share changes */

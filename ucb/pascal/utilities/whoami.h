@@ -27,6 +27,15 @@
  *	hardware characteristics:
  *	address size (16 or 32 bits) and byte ordering (normal or dec11 family).
  */
+/*
+ *	i386 has the same machine model as vax here: 32-bit addresses and
+ *	DEC11 (little-endian) byte order.
+ */
+#ifdef i386
+#undef	ADDR16
+#define	ADDR32
+#define	DEC11
+#endif i386
 #ifdef vax
 #undef	ADDR16
 #define	ADDR32

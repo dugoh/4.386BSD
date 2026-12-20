@@ -120,6 +120,7 @@ copen(mode, arg, fname)
 	register struct file *fp;
 	register struct nameidata *ndp = &u.u_nd;
 	int indx;
+	label_t lqsave;
 
 	fp = falloc();
 	if (fp == NULL)
@@ -177,7 +178,30 @@ copen(mode, arg, fname)
 	fp->f_type = DTYPE_INODE;
 	fp->f_ops = &inodeops;
 	fp->f_data = (caddr_t)ip;
+	/*
+	 * This setjmp exists so that a signal arriving while openi() sleeps
+	 * can back out the file descriptor that falloc() took.  It must not,
+	 * however, leave u_qsave pointing at *this* frame once it returns:
+	 * u_qsave is one slot per process, syscall_dispatch() arms it for the
+	 * whole system call, and anything that sleeps later in the same call
+	 * or in a context that never went through syscall_dispatch would
+	 * longjmp into a frame that no longer exists.
+	 *
+	 * Measured, and the reason this is here: a ^C during `ls' on the
+	 * shell's own open() landed in a *dead* copen frame from an earlier
+	 * call -- fp held 0x2e42f0 while u_ofile[indx] held 0x2e4338, and
+	 * there was no matching entry for the current call at all.  closef()
+	 * was then handed a free file slot with f_data == 0, iput()/ilock()
+	 * was given NULL, and the kernel panicked with "sleep: NULL channel".
+	 *
+	 * select() has the same requirement and does exactly this
+	 * (sys_generic.c: `lqsave = u.u_qsave' around its setjmp); this is
+	 * that pattern, and it belongs at every setjmp(&u.u_qsave) site that
+	 * is not the outermost one.
+	 */
+	lqsave = u.u_qsave;
 	if (setjmp(&u.u_qsave)) {
+		u.u_qsave = lqsave;
 		if (u.u_error == 0)
 			u.u_error = EINTR;
 		u.u_ofile[indx] = NULL;
@@ -185,6 +209,7 @@ copen(mode, arg, fname)
 		return;
 	}
 	u.u_error = openi(ip, mode);
+	u.u_qsave = lqsave;
 	if (u.u_error == 0)
 		return;
 	ILOCK(ip);

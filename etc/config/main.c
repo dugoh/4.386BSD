@@ -98,6 +98,10 @@ usage:		fputs("usage: config [-p] sysname\n", stderr);
 		vbglue();
 		break;
 
+	case MACHINE_I386:
+		i386_ioconf();
+		break;
+
 	default:
 		printf("Specify machine type, e.g. ``machine vax''\n");
 		exit(1);
@@ -116,6 +120,8 @@ usage:		fputs("usage: config [-p] sysname\n", stderr);
 	}
 	makefile();			/* build Makefile */
 	headers();			/* make a lot of .h files */
+	if (machine == MACHINE_I386)
+		i386_headers();		/* param.generated.h */
 	swapconf();			/* swap config files */
 	printf("Don't forget to run \"make depend\"\n");
 	exit(0);
@@ -165,7 +171,8 @@ path(file)
 {
 	register char *cp;
 
-	cp = malloc((unsigned)(strlen(PREFIX)+strlen(file)+5));
+	cp = malloc((unsigned)(strlen(PREFIX) +
+	    (file ? strlen(file) : 0) + 5));
 	(void) strcpy(cp, "../");
 	(void) strcat(cp, PREFIX);
 	if (file) {

@@ -5,7 +5,31 @@ static char sccsid[] = "@(#)yylex.c	1.4 10/15/86";
 #define isid(a)  ((fastab+COFF)[a]&IB)
 #define IB 1
 /*	#if '\377' < 0		it would be nice if this worked properly!!!!! */
-#if pdp11 | vax | mc68000 | tahoe
+/*
+ *	i386 IS ADDED HERE FOR THE SAME REASON IT WAS ADDED IN cpp.c, and
+ *	this second copy of the list is why the first fix was not enough.
+ *
+ *	fastab is 256 bytes and is indexed as (fastab+COFF)[c].  A signed
+ *	char from the source gives c in -128..127, so COFF must shift that
+ *	range to 0..255; with COFF 0 the index is negative and `isid' reads
+ *	BEFORE the table.  This port's char IS signed -- the code generator
+ *	emits movsbl for a plain char.
+ *
+ *	MEASURED, and it is how this was found: a program on the installed
+ *	i386 system failed to compile with
+ *
+ *		/usr/include/sys/types.h: 40:
+ *			Illegal character d in preprocessor if
+ *
+ *	Line 40 is `#if defined(i386)'.  `defined' was not recognised as an
+ *	identifier because isid('d') read out of bounds, so it fell through
+ *	to "Illegal character" -- and the character it named, `d', was the
+ *	first letter of the word it had failed to see.
+ *
+ *	That only shows on a line naming a macro, so cpp.c's tables being
+ *	right was not enough: two files, two copies of the same list.
+ */
+#if pdp11 | vax | mc68000 | tahoe | i386
 #define COFF 128
 #else
 #define COFF 0

@@ -89,6 +89,32 @@ static union {
  *******************************************************************************
  */
 
+/*
+ *	PORT: the `register' keyword is gone from two declarations in
+ *	GetAnswer().
+ *
+ *	Nothing here is wrong with the C; this compiler cannot compile it.
+ *	With `register HEADER *headerPtr' and `register char *cp' in force,
+ *	the assignment at line 453 --
+ *
+ *	    hostPtr->servers[i]->domains[j] = server[i].domain[j];
+ *
+ *	-- sends the code generator into a rewrite loop and it stops with
+ *
+ *	    compiler error: expression causes compiler loop: try simplifying
+ *
+ *	The expression needs more temporaries than this machine has.  The
+ *	VAX gives twelve to register variables and six to temporaries; the
+ *	i386 has six registers in all, three for each, and this statement
+ *	computes two doubly-indexed addresses at once.  Without the two
+ *	`register' keywords the same statement compiles and emits correct
+ *	code: measured on the target, both ways, with the port's ccom.
+ *
+ *	THE COMPILER IS STILL WRONG, and MISCTODO records it with this
+ *	reproduction.  What the compiler owes a program that exhausts the
+ *	registers is a spill or an honest "out of registers", not a loop --
+ *	and then this deviation can go.
+ */
 static int
 GetAnswer(nsAddrPtr, queryType, msg, msglen, iquery, hostPtr, isserver)
 	struct in_addr 		*nsAddrPtr;
@@ -99,8 +125,8 @@ GetAnswer(nsAddrPtr, queryType, msg, msglen, iquery, hostPtr, isserver)
 	register HostInfo 	*hostPtr;
 	int			isserver;
 {
-	register HEADER 	*headerPtr;
-	register char 		*cp;
+	HEADER 			*headerPtr;
+	char 			*cp;
 	querybuf 		answer;
 	char 			*eom, *bp, **aliasPtr;
 	char 			**addrPtr;

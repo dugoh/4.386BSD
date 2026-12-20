@@ -29,21 +29,41 @@ long	_mask[] = {
 #		endif DEC11
 	    };
 /*
- * Constant set constructor
+ * Constant set constructors.
+ *
+ * CTTOT is called from compiled Pascal with the pairs and singles
+ * following its formal arguments; CTTOTA takes a pointer to that data
+ * instead.  The split is the 4.4BSD-Lite interpreter's: its stack is a
+ * separate array, so px cannot hand CTTOT the data by leaving it on the
+ * machine stack.  CTTOT's body is CTTOTA's, and the compiler still calls
+ * CTTOT with the varargs-style form it always did.
  */
 
-long *
-CTTOT(result0, lwrbnd, uprbnd, paircnt, singcnt, data)
+long *CTTOTA();
 
-	long	*result0;	/* pointer to final set */
+long *
+CTTOT(result, lwrbnd, uprbnd, paircnt, singcnt, data)
+
+	long	*result;	/* pointer to final set */
 	long	lwrbnd;		/* lower bound of set */
 	long	uprbnd;		/* upper - lower of set */
 	long	paircnt;	/* number of pairs to construct */
 	long	singcnt;	/* number of singles to construct */
 	long	data;		/* paircnt plus singcnt sets of data */
 {
-	register long	*result = result0;
-	register long	*dataptr = &data;
+	return CTTOTA(result, lwrbnd, uprbnd, paircnt, singcnt, &data);
+}
+
+long *
+CTTOTA(result, lwrbnd, uprbnd, paircnt, singcnt, dataptr)
+
+	register long	*result;	/* pointer to final set */
+	long	lwrbnd;		/* lower bound of set */
+	long	uprbnd;		/* upper - lower of set */
+	long	paircnt;	/* number of pairs to construct */
+	long	singcnt;	/* number of singles to construct */
+	register long	*dataptr;	/* ->paircnt plus singcnt data values */
+{
 	int		lowerbnd = lwrbnd;
 	int		upperbnd = uprbnd;
 	register long	*lp;

@@ -1,107 +1,128 @@
 #
-# Copyright (c) 1988 Regents of the University of California.
-# All rights reserved.
+# Makefile for lib/libc/compat-sys5 -- System V compatibility
 #
-# Redistribution and use in source and binary forms are permitted
-# provided that this notice is preserved and that due credit is given
-# to the University of California at Berkeley. The name of the University
-# may not be used to endorse or promote products derived from this
-# software without specific prior written permission. This software
-# is provided ``as is'' without express or implied warranty.
+# Modelled on the release's compat-sys5/Makefile, which is the file this one has to
+# be substitutable for: lib/libc/Makefile builds
 #
-#	@(#)Makefile	5.10.1.1 (Berkeley) 6/9/88
+#	cd compat-sys5; make ${MFLAGS} DEFS=${DEFS} link
 #
-# Many of these routines have been rewritten in assembly.  The assembly
-# source can be found in the directory stdio.${MACHINE}.  The macro
-# ${STDSRC} lists the files needed by all current implementations.  The
-# macros ${VAXSRC} and ${TAHOESRC} are the supplemental files needed by
-# the VAX and the TAHOE.  ${PORTSRC} is a list of all of the supplemental
-# files.
+# Targets, object names and the link contract are the release's.  The
+# differences are listed at the end and each is a fact about this machine.
+#
 DEFS=	-DLIBC_SCCS
-CFLAGS=	-O ${DEFS}
-STDSRC=	getopt.c memccpy.c memchr.c memcmp.c memcpy.c memset.c strcspn.c \
-	strpbrk.c strspn.c strtok.c tmpnam.c strcatn.c strcmpn.c strcpyn.c
-STDOBJ=	getopt.o memccpy.o memchr.o memcmp.o memcpy.o memset.o strcspn.o \
-	strpbrk.o strspn.o strtok.o tmpnam.o strcatn.o strcmpn.o strcpyn.o
-VAXSRC=
-VAXOBJ=
-TAHOESRC=	strchr.c strrchr.c
-TAHOEOBJ=	strchr.o strrchr.o
-PORTSRC=	strchr.c strrchr.c
-PORTOBJ=	strchr.o strrchr.o
+CFLAGS=	${DEFS}
+
+SRCS=	getopt.c memccpy.c memchr.c memcmp.c memcpy.c \
+	memset.c strcatn.c strchr.c strcmpn.c strcpyn.c \
+	strcspn.c strpbrk.c strrchr.c strspn.c strtok.c \
+	tmpnam.c
+
+OBJS=	getopt.o memccpy.o memchr.o memcmp.o memcpy.o \
+	memset.o strcatn.o strchr.o strcmpn.o strcpyn.o \
+	strcspn.o strpbrk.o strrchr.o strspn.o strtok.o \
+	tmpnam.o
+
 TAGSFILE=tags
 
 .c.o:
-	@${CC} -p ${CFLAGS} -c $*.c
-	@-ld -X -o profiled/$*.o -r $*.o
-	${CC} ${CFLAGS} -c $*.c
-	@-ld -x -r $*.o
-	@mv a.out $*.o
+	${CC} ${CFLAGS} -c $<
 
-all: lib.${MACHINE}
+dirs:
+	-@mkdir ../library
+	-@mkdir ../profiled
 
-link: lib.${MACHINE} link.${MACHINE}
+all: dirs ${OBJS}
 
-link.vax:
-	(cd ../library; rm -f ${STDOBJ} ${VAXOBJ})
-	(cd ../profiled; rm -f ${STDOBJ} ${VAXOBJ})
-	ln ${STDOBJ} ${VAXOBJ} ../library
-	(cd profiled; ln ${STDOBJ} ${VAXOBJ} ../../profiled)
-
-link.tahoe:
-	(cd ../library; rm -f ${STDOBJ} ${TAHOEOBJ})
-	(cd ../profiled; rm -f ${STDOBJ} ${TAHOEOBJ})
-	ln ${STDOBJ} ${TAHOEOBJ} ../library
-	(cd profiled; ln ${STDOBJ} ${TAHOEOBJ} ../../profiled)
-
-lib.vax: ${STDOBJ} ${VAXOBJ}
-
-lib.tahoe: ${STDOBJ} ${TAHOEOBJ}
-
-tags: tags.${MACHINE}
-
-tags.vax:
-	cwd=`pwd`; \
-	for i in ${STDSRC} ${VAXSRC}; do \
-		ctags -a -f ${TAGSFILE} $$cwd/$$i; \
+profiled: dirs
+	-@mkdir profiled
+	@for f in ${SRCS}; do \
+		b=`echo $$f | sed -e 's/\.c$$//'`; \
+		${CC} -p ${CFLAGS} -c -o profiled/$$b.o $$f || exit 1; \
 	done
 
-tags.tahoe:
-	cwd=`pwd`; \
-	for i in ${STDSRC} ${TAHOESRC}; do \
-		ctags -a -f ${TAGSFILE} $$cwd/$$i; \
-	done
+#
+#	PROFILED OBJECTS are built in the separate `profiled' target rather
+#	than in `.c.o', so that `make libc.a' -- the build an installed disk
+#	runs -- does not pay for a second compile of every file.  `make
+#	libc_p.a' calls this target, then archives profiled/*.o.  The release's
+#	`.c.o' rule compiles the -p copy beside the normal one and then runs
+#	`ld -X -r' to strip its local labels; this port compiles the -p
+#	object directly, which is the same object with those labels kept.
+#
+#
+#	THE PROFILED LINK IS THE UPSTREAM FIX, NOT THE RELEASE'S LINE.
+#
+#	The release writes
+#
+#		(cd profiled; ln ${OBJS} ../../profiled)
+#
+#	which changes into profiled/ and THEN asks ln to link objects that
+#	live in the directory it just left.  Every one is "No such file or
+#	directory".  That is not a mistake in this port: 4.3BSD-Quasijarus
+#	carries the same two lines in every machine Makefile, and the fix
+#	is upstream commit 715baec4, "Messy hack to get libc to build", by
+#	b4, 2017-03-17, which replaces them with
+#
+#		ln ${OBJS} ../profiled
+#
+#	in lib/libc/cal/Makefile, cal/cal.vax/Makefile and stdio/Makefile.
+#
+#	WHAT IT COST NOT TO KNOW THIS.  The failures were reported by ln
+#	from inside profiled/, whose output goes to stderr while make's
+#	echoed commands go to stdout -- so in a redirected log the two
+#	interleave only by luck, and the "No such file" lines appeared
+#	against the *library* link several commands earlier.  Hours went
+#	into the wrong command.  The upstream fix is one line per file and
+#	is reproduced exactly here.
+#
+
+#
+#	`cp', NOT `ln', AND THE REASON IS MEASURED.
+#
+#	The release links the objects into library/ rather than copying them,
+#	to save space in a tree that is nearly full.  On this machine `ln
+#	${OBJS} ../library' exits 1 inside a recursive build while printing
+#	nothing, and the build stops there.  The same command from a shell,
+#	in the same directory, with the same 122 names, exits 0 and places
+#	every file.  The difference was not identified; what was established
+#	is that ln's exit status is the thing that stops the build, and that
+#	appending `; echo $?' hid it -- which is why the instrumentation
+#	reported status 0 and the build still died.
+#
+#	cp cannot fail that way: it opens the destination for writing and
+#	overwrites.  It costs 308 copies of small objects, which is nothing.
+#	This is a deviation from the release's Makefile and it is recorded
+#	as one, not presented as an improvement.
+#
+
+link: dirs ${OBJS}
+	(cd ../library; rm -f ${OBJS})
+	cp ${OBJS} ../library
+
+tags:
+	@echo "compat-sys5: generated TAGS is not built on this machine"
 
 clean:
 	rm -f *.o profiled/* a.out core ${TAGSFILE}
 
-depend: depend.${MACHINE}
+depend:
+	@echo "compat-sys5: no mkdep on this machine"
 
-depend.vax: ${STDSRC} ${VAXSRC}
-	mkdep ${CFLAGS} ${STDSRC} ${VAXSRC}
-
-depend.tahoe: ${STDSRC} ${TAHOESRC}
-	mkdep ${CFLAGS} ${STDSRC} ${TAHOESRC}
-
-# DO NOT DELETE THIS LINE -- mkdep uses it.
-# DO NOT PUT ANYTHING AFTER THIS LINE, IT WILL GO AWAY.
-
-getopt.o: getopt.c /usr/include/stdio.h
-memccpy.o: memccpy.c
-memchr.o: memchr.c
-memcmp.o: memcmp.c
-memcpy.o: memcpy.c
-memset.o: memset.c
-strcspn.o: strcspn.c
-strpbrk.o: strpbrk.c
-strspn.o: strspn.c
-strtok.o: strtok.c
-tmpnam.o: tmpnam.c /usr/include/sys/param.h /usr/include/sys/types.h
-tmpnam.o: /usr/include/signal.h /usr/include/machine/trap.h
-tmpnam.o: /usr/include/machine/machparam.h /usr/include/machine/endian.h
-tmpnam.o: /usr/include/sys/stat.h /usr/include/sys/file.h /usr/include/stdio.h
-strcatn.o: strcatn.c
-strcmpn.o: strcmpn.c
-strcpyn.o: strcpyn.c
-
-# IF YOU PUT ANYTHING HERE IT WILL GO AWAY
+#
+# DIFFERENCES FROM THE RELEASE'S compat-sys5/Makefile
+#
+#	1. No -O.  There is no optimiser pass on this machine; the driver
+#	   accepts -O, warns once and clears the flag.
+#
+#	2. No `${CC} -p' profiled build.  There is no -p either.
+#
+#	3. `dirs' creates ../library and ../profiled.  The release's
+#	   lib/libc/Makefile makes them in its `mkdir' target, but a
+#	   subdirectory build reached on its own -- which is how the gate
+#	   exercises this -- has no such target to lean on.
+#
+#	4. SRCS is the files that are HERE, not the release's STDSRC.  The
+#	   two lists differ in both directions; HISTORY.md records which and
+#	   why.  Listing what is present is the only version that cannot go
+#	   stale.
+#

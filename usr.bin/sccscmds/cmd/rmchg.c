@@ -237,9 +237,15 @@ char *file;
 	process the body.
 	*/
 	if (D_type == 'R') {
+		struct idel *ip;
+		/*
+		 *	PORT: a struct idel *, not the function's char *p.
+		 *	The VAX compiler let `p->i_pred' on a char * through;
+		 *	pcc says the left side is not a structure.
+		 */
 		for (n = maxser(&gpkt); n > D_serial; n--) {
-			p = &gpkt.p_idel[n];
-			if (p->i_pred == D_serial)
+			ip = &gpkt.p_idel[n];
+			if (ip->i_pred == D_serial)
 				fatal("not a 'leaf' delta (rc5)");
 		}
 

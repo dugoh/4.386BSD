@@ -27,6 +27,17 @@
  *	hardware characteristics:
  *	address size (16 or 32 bits) and byte ordering (normal or dec11 family).
  */
+/*
+ *	i386: 32-bit addresses and little-endian byte order, the same
+ *	machine model the VAX arm describes for pi's purposes -- p-code is
+ *	defined in terms of 32-bit words and DEC11 byte order (see put.c),
+ *	and the port's C compiler has 32-bit long and int.
+ */
+#ifdef i386
+#undef	ADDR16
+#define	ADDR32
+#define	DEC11
+#endif i386
 #ifdef vax
 #undef	ADDR16
 #define	ADDR32

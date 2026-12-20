@@ -5,6 +5,13 @@
 #
 #	@(#)Makefile	1.3 (Berkeley) 9/7/99
 #
+#	i386 port changes are marked "PORT:" below.  The parser and its
+#	header come pre-generated in ../src (y.tab.c/y.tab.h) because the
+#	i386 medium does not carry ex(1) and the cross build on the VAX must
+#	not try to run a target eyacc; opc and config.c are still generated,
+#	with opc built by the HOST compiler (/bin/cc is the VAX's cc during
+#	the cross build and the port's own cc on the i386).
+#
 SCCSID = "@(#)Makefile 1.3 9/7/99"
 
 INSTALLDIR = ${DESTDIR}/usr/ucb
@@ -21,8 +28,11 @@ EYACC = ../eyacc/eyacc
 RM = -rm -f
 TOUCH = touch -f
 
-CFLAGS = -O
-LDFLAGS = -z
+CFLAGS =
+# PORT: no -z.  The port's cc already supplies -T/-e/-n, which is the
+# executable shape this kernel loads; -z would make pi ZMAGIC for no gain.
+LDFLAGS =
+HOSTCC = /bin/cc
 
 LIBDIR = ${DESTDIR}/usr/lib
 TMPDIR = tmp
@@ -79,17 +89,25 @@ ${OBJS}:
 lint:
 	cd ${SRCDIR}; lint -I. -I${BINDIR} ${SRCS} ${BINDIR}/*.c
 
-y.tab.h: ${SRCDIR}/pas.y ${SRCDIR}/gram
-	${RM} y.tab.h y.tab.c
-	${EYACC} ${SRCDIR}/pas.y > /dev/null
-	ex - y.tab.c <${SRCDIR}/gram
-	@echo that makes y.tab.h and y.tab.c
-y.tab.o: y.tab.c y.tab.h
-	${RM} x.y.tab.c
-	${MKSTR} - ${ERRORSTRINGS} x. y.tab.c
-	${CC} ${CFLAGS} -I${SRCDIR} -I. -c x.y.tab.c
-	mv x.y.tab.o y.tab.o
-	${RM} x.y.tab.c
+# PORT: the parser is generated source (../src/y.tab.c and y.tab.h, made
+# by eyacc from pas.y and then edited by the gram script).  Building it
+# again needs eyacc and ex, and the installed i386 medium has no ex; the
+# checked-in pair is the same parser and keeps the build self-contained.
+#
+# It is copied to parser.c under a name that is NOT in VPATH: make's VPATH
+# aliasing rewrites a command's `y.tab.c' to `../src/y.tab.c', and mkstr
+# then tries to create a file called x.../src/y.tab.c.  y.tab.h is left in
+# ../src and found through -I${SRCDIR}; only the C file needs a local name.
+y.tab.o: parser.c ${SRCDIR}/y.tab.h
+	${RM} x.parser.c
+	${MKSTR} - ${ERRORSTRINGS} x. parser.c
+	${CC} ${CFLAGS} -I${SRCDIR} -I. -c x.parser.c
+	mv x.parser.o y.tab.o
+	${RM} x.parser.c
+
+parser.c: ${SRCDIR}/y.tab.c
+	${RM} parser.c
+	cp ${SRCDIR}/y.tab.c parser.c
 
 picture: ${SRCDIR}/OPnames.h ${SRCDIR}/pic.c
 	${RM} picture
@@ -99,8 +117,8 @@ picture: ${SRCDIR}/OPnames.h ${SRCDIR}/pic.c
 
 opcode.h: ${SRCDIR}/OPnames.h ${SRCDIR}/opc.c
 	${RM} opcode.h
-	cc ${SRCDIR}/opc.c -o opc
-	opc >opcode.h
+	${HOSTCC} ${SRCDIR}/opc.c -o opc
+	./opc >opcode.h
 	${RM} opc
 
 ${SRCDIR}/0.h:
@@ -117,7 +135,7 @@ config.c: ${SRCDIR}/CONFIG.c
 
 clean:
 	${RM} *.o *.c
-	${RM} y.tab.h y.tab.c y.tab.out
+	${RM} y.tab.h y.tab.c y.tab.out parser.c
 	${RM} ${WHOAMI}*strings
 	${RM} config.c opcode.h picture
 	${RM} a.out core *.list *.bak errs
@@ -126,7 +144,7 @@ clean:
 install: a.out
 	${RM} ${LIBDIR}/${OLDSTRINGS}
 	install -c -m 664 ${ERRORSTRINGS} ${LIBDIR}/${ERRORSTRINGS}
-	install -s -m 775 a.out ${INSTALLNAME}
+	install -c -s -m 775 a.out ${INSTALLNAME}
 
 depend: ${SRCS} opcode.h y.tab.h
 	mkdep ${CFLAGS} -I. ${SRCS}

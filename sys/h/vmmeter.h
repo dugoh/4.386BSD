@@ -36,10 +36,12 @@ struct vmmeter
 	unsigned v_nvrfod;	/* number of vrfod's created */
 	unsigned v_pgfrec;	/* page reclaims from free list */
 	unsigned v_faults;	/* total faults taken */
+	unsigned v_cowfault;	/* copy-on-write breaks (this port) */
 	unsigned v_scan;	/* scans in page out daemon */
 	unsigned v_rev;		/* revolutions of the hand */
 	unsigned v_seqfree;	/* pages taken from sequential programs */
 	unsigned v_dfree;	/* pages freed by daemon */
+	unsigned v_evfail;	/* full eviction sweeps that found nothing */
 	unsigned v_fastpgrec;	/* fast reclaims in locore */
 #ifdef tahoe
 	unsigned v_fpe;		/* floating point emulation traps */

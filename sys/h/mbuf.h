@@ -31,10 +31,36 @@
 #define	MTAIL		4
 #define	MMAXOFF		(MSIZE-MTAIL)		/* offset where data ends */
 #define	MLEN		(MSIZE-MMINOFF-MTAIL)	/* mbuf data length */
+/*
+ * NMBCLUSTERS bounds two things: how many clusters the system will hand out,
+ * and the size of mclrefcnt[], which is indexed by mtocl() -- a cluster's
+ * position in mbutl.  The second is why it cannot be chosen freely: an index
+ * past the end of the array is a wild write into whatever follows it.
+ *
+ * On the VAX mbutl is carved out of the VM system and NMBCLUSTERS is a
+ * policy figure.  Here the arena is a fixed static array -- MBMEM_PAGES
+ * pages of NBPG, one kilobyte per cluster -- so the array has to cover the
+ * whole arena and NMBCLUSTERS has to name it.  It was left at the upstream
+ * 256 while the arena held 512 clusters, which is 256 bytes of overflow.
+ */
+#if defined(i386)
+/*
+ * 512, which is the port's arena: MBMEM_PAGES (128) pages of NBPG (4096)
+ * bytes, one kilobyte per cluster.  Spelled out rather than computed,
+ * because this header is included on its own -- in_cksum.c includes nothing
+ * but types.h and this -- and machparam.h is not in scope to name NBPG.
+ *
+ * So the two numbers are written twice, and mbufmem.c carries a compile-time
+ * check that they agree.  A comment asking the next person to keep them in
+ * step is not a mechanism; that check is.
+ */
+#define	NMBCLUSTERS	512
+#else
 #ifdef GATEWAY
 #define	NMBCLUSTERS	512
 #else
 #define	NMBCLUSTERS	256
+#endif
 #endif
 #define	NMBPCL		(CLBYTES/MSIZE)		/* # mbufs per cluster */
 
@@ -167,7 +193,7 @@ struct mbstat {
 };
 
 #ifdef	KERNEL
-extern	struct mbuf mbutl[];		/* virtual address of net free mem */
+extern	struct mbuf *mbutl;		/* base of net memory (aligned) */
 extern	struct pte Mbmap[];		/* page tables to map Netutl */
 struct	mbstat mbstat;
 int	nmbclusters;

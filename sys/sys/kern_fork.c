@@ -24,6 +24,8 @@
 #include "file.h"
 #include "acct.h"
 #include "quota.h"
+#include <machine/vmparam.h>	/* USER_SZ */
+extern int pmap_canalloc();
 
 /*
  * fork system call.
@@ -33,8 +35,22 @@ fork()
 
 	u.u_cdmap = zdmap;
 	u.u_csmap = zdmap;
+	/*
+	 *	NO ROOM TO SWAP THIS PROCESS OUT = NO ROOM TO FORK IT.
+	 *
+	 *	This branch used to set r_val2 to 0 and return SUCCESS.  It did
+	 *	not set u.u_error, so a fork that could not reserve swap would
+	 *	have been reported to the caller as a successful one, with
+	 *	whatever r_val1 happened to hold as the child's pid.  It was
+	 *	unreachable only because swpexpand() always returned 1; the
+	 *	moment that became a real check, this became the failure path --
+	 *	which is why the two changes belong in the same commit.
+	 *
+	 *	EAGAIN is upstream's answer for a fork that fails for want of a
+	 *	resource, and it is the one a caller can retry.
+	 */
 	if (swpexpand(u.u_dsize, u.u_ssize, &u.u_cdmap, &u.u_csmap) == 0) {
-		u.u_r.r_val2 = 0;
+		u.u_error = EAGAIN;
 		return;
 	}
 	fork1(0);
@@ -45,6 +61,113 @@ vfork()
 
 	fork1(1);
 }
+
+/*
+ * fork1 -- BOTH HALVES.
+ *
+ *	4.3BSD copies the parent u area into the child (copyu) and relies on the
+ *	VAXs per-process u mapping; this port has one u area, so a child is set up
+ *	by a kernel call (kernfork/kpsetup) and its window must be proven
+ *	allocatable first.  Same contract, different machinery.
+ */
+#if defined(i386)
+
+fork1(isvfork)
+	int isvfork;
+{
+	register struct proc *p1, *p2;
+	register a;
+
+	a = 0;
+	if (u.u_uid != 0) {
+		for (p1 = allproc; p1; p1 = p1->p_nxt)
+			if (p1->p_uid == u.u_uid)
+				a++;
+		for (p1 = zombproc; p1; p1 = p1->p_nxt)
+			if (p1->p_uid == u.u_uid)
+				a++;
+	}
+	/*
+	 * Disallow if
+	 *  No processes at all;
+	 *  not su and too many procs owned; or
+	 *  not su and would take last slot.
+	 */
+	p2 = freeproc;
+	if (p2==NULL)
+		tablefull("proc");
+
+	/*
+	 * And a user window.
+	 *
+	 * A fork allocates one, and on this machine the *page pool* bounds the
+	 * number of processes rather than the process table: a slot's window
+	 * is the whole of USER_SZ, so 61 windows against a table of 84.
+	 *
+	 *	This used to add "because there is no demand paging", which
+	 *	stopped being true when PM_FOD/PM_DFOD arrived: a page is read
+	 *	from its file or zero-filled on first touch.  What a window
+	 *	costs is its PAGE TABLES -- two 4MB chunks per slot, resident
+	 *	whether the pages under them are or not -- and that is what
+	 *	bounds the count, not the absence of demand paging.
+	 *
+	 * Refusing here is 4.3BSD's idiom for a full table -- EAGAIN from
+	 * fork, which every program already handles -- and it is what stops
+	 * a child being created that has nowhere to run.  Left unchecked, the
+	 * child would be scheduled with whatever window was loaded before
+	 * it, which is another process's memory.
+	 *
+	 * A vfork child shares its parent's, so it needs no window and is not
+	 * subject to this.
+	 */
+	if (!isvfork && !pmap_canalloc()) {
+		u.u_error = EAGAIN;
+		goto out;
+	}
+
+	if (p2==NULL || (u.u_uid!=0 && (p2->p_nxt == NULL || a>MAXUPRC))) {
+		u.u_error = EAGAIN;
+		if (!isvfork) {
+			(void) vsexpand((size_t)0, &u.u_cdmap, 1);
+			(void) vsexpand((size_t)0, &u.u_csmap, 1);
+		}
+		goto out;
+	}
+	p1 = u.u_procp;
+	if (newproc(isvfork)) {
+		u.u_r.r_val1 = p1->p_pid;
+		u.u_r.r_val2 = 1;  /* child */
+		u.u_start = time;
+		u.u_acflag = AFORK;
+		return;
+	}
+	/*
+	 * The parent's result is the pid of the child that was actually
+	 * created -- the head of the children list newproc() just linked --
+	 * and not p2->p_pid.
+	 *
+	 * 4.3BSD writes p2->p_pid here, and that is the same thing only
+	 * while p2, the slot captured from freeproc before the call, is the
+	 * slot newproc() takes.  In this port it is not always: freeproc can
+	 * move between the two reads, and then p2 is some other free slot
+	 * whose p_pid is stale.  fork() then hands back a pid that belongs
+	 * to no child, and every caller that waits for a *particular* pid --
+	 * init's single() and runcom() both do `while (wait() != pid)` --
+	 * spins: wait returns the real child, which never equals the pid it
+	 * was told to expect.
+	 *
+	 * Reading the list is not a guess: newproc() sets rip->p_cptr = rpp
+	 * and fork1 has already returned to the child if a child was made.
+	 */
+	if (u.u_procp->p_cptr != NULL)
+		u.u_r.r_val1 = u.u_procp->p_cptr->p_pid;
+	else
+		u.u_r.r_val1 = p2->p_pid;
+
+out:
+	u.u_r.r_val2 = 0;
+}
+#else /* vax, tahoe -- 4.3BSD's fork1, verbatim */
 
 fork1(isvfork)
 	int isvfork;
@@ -91,6 +214,8 @@ fork1(isvfork)
 out:
 	u.u_r.r_val2 = 0;
 }
+#endif /* i386 */
+
 
 /*
  * Create a new process-- the internal version of
@@ -171,7 +296,28 @@ again:
 	rpp->p_flag = SLOAD | (rip->p_flag & (SPAGI|SOUSIG));
 	if (isvfork) {
 		rpp->p_flag |= SVFORK;
-		rpp->p_ndx = rip->p_ndx;
+		/*
+		 *	The child gets its OWN p_ndx, not the parent's.
+		 *
+		 *	p_ndx indexes kstack[], pcbtab[] and usave[].  Taking the
+		 *	parent's index meant the vfork child ran its system calls
+		 *	on the PARENT'S KERNEL STACK -- and the parent is asleep
+		 *	in vfork() with its own frames on that stack.  The child's
+		 *	call frames overwrite the parent's, so when the parent is
+		 *	woken it returns into the child's leftovers.
+		 *
+		 *	Measured, and it is the clearest evidence in this whole
+		 *	investigation: `cc' runs each stage with vfork(); when cpp
+		 *	could not be found the child printed "Can't find
+		 *	/lib/cpp" and called _exit(100), and the PARENT then
+		 *	faulted at pc 0x64 -- address 100, the child's own exit
+		 *	code, sitting where a return address should be.
+		 *
+		 *	4.3BSD gives the child its own proc and its own stack too;
+		 *	what vfork shares is the ADDRESS SPACE (which this port
+		 *	does explicitly, with pmap_share), not the kernel stack.
+		 */
+		rpp->p_ndx = rpp - proc;
 	} else
 		rpp->p_ndx = rpp - proc;
 	rpp->p_uid = rip->p_uid;
@@ -210,7 +356,17 @@ again:
 	rpp->p_maxrss = rip->p_maxrss;
 	rpp->p_wchan = 0;
 	rpp->p_slptime = 0;
-	rpp->p_pctcpu = 0;
+	/*
+	 *	p_pctcpu is a float, so the obvious `rpp->p_pctcpu = 0;'
+	 *	compiles to fldz/fstps -- the KERNEL using the x87 on this
+	 *	child's behalf, in the middle of a fork, with the parent's
+	 *	floating point possibly still live in the registers.  Caught by
+	 *	fpuhold's companion diagnostic, which printed "kernel used the
+	 *	x87 outside a bracket" between two halves of the ring-3 user
+	 *	program's output.  0.0f is all-zero bits, so an integer store
+	 *	says the same thing and never touches the FPU.
+	 */
+	*(int *)&rpp->p_pctcpu = 0;
 	rpp->p_cpticks = 0;
 	n = PIDHASH(rpp->p_pid);
 	rpp->p_idhash = pidhash[n];
@@ -235,8 +391,38 @@ again:
 	 * from being swapped.
 	 */
 	rip->p_flag |= SKEEP;
-	if (procdup(rpp, isvfork))
-		return (1);
+	{
+		register int rv;
+
+		rv = procdup(rpp, isvfork);
+		if (rv < 0) {
+			/*
+			 *	No memory for the child's address space.
+			 *
+			 *	Give the proc slot back before returning, or the
+			 *	table leaks a slot per failed fork -- and the
+			 *	failure happens when the machine is short of
+			 *	memory, which is the worst time to lose more.
+			 */
+			extern struct proc *freeproc;
+
+			/*
+			 *	Thread it back on the free list the way
+			 *	wait1() does -- freeproc is a list head, not a
+			 *	function.  pmap_freepages() is not needed
+			 *	because pmap_useralloc() already unwound a
+			 *	partial allocation itself.
+			 */
+			rip->p_flag &= ~SKEEP;
+			rpp->p_stat = SZOMB;
+			rpp->p_nxt = freeproc;
+			freeproc = rpp;
+			u.u_error = EAGAIN;
+			return (0);
+		}
+		if (rv > 0)
+			return (1);
+	}
 
 	/*
 	 * Make child runnable and add to run queue.
@@ -266,6 +452,24 @@ again:
 	 * and wakeup child to let it die.
 	 */
 	if (isvfork) {
+		/*
+		 *	p_xlink serves two masters here.  Upstream uses it for
+		 *	the vfork chain AND for the shared-text chain, and gets
+		 *	away with it because vpassvm() -> xrepl() rebuilds the
+		 *	parent's text link on the way out.  This port's vfork
+		 *	does not pass virtual memory -- the child gets its own
+		 *	window -- so vpassvm() is a no-op and nothing rebuilds
+		 *	the link.
+		 *
+		 *	Without saving it, the parent comes back from vfork
+		 *	with p_xlink == 0 and its text segment's chain no
+		 *	longer contains it, and the next xunlink() panics
+		 *	"lost text".  Measured, on the first shell that ran a
+		 *	command through vfork.
+		 */
+		register struct proc *savexlink;
+
+		savexlink = u.u_procp->p_xlink;
 		u.u_procp->p_xlink = rpp;
 		u.u_procp->p_flag |= SNOVM;
 		while (rpp->p_flag & SVFORK)
@@ -273,7 +477,7 @@ again:
 		if ((rpp->p_flag & SLOAD) == 0)
 			panic("newproc vfork");
 		uaccess(rpp, Vfmap, &vfutl);
-		u.u_procp->p_xlink = 0;
+		u.u_procp->p_xlink = savexlink;
 		vpassvm(rpp, u.u_procp, &vfutl, &u, Vfmap);
 		u.u_procp->p_flag &= ~SNOVM;
 		rpp->p_ndx = rpp - proc;

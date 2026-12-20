@@ -24,7 +24,11 @@ if( abr <= abi )
 	{
 	if(abi == 0) {
 		fprintf(stderr,"complex division by zero\n");
+#ifdef i386
+		f77_abort(EDOM, 0, 1);
+#else
 		f77_abort(EDOM);
+#endif i386
 	}
 	ratio = b->real / b->imag ;
 	den = b->imag * (1 + ratio*ratio);

@@ -1,0 +1,64 @@
+      SUBROUTINE CR1(OUT)
+      REAL OUT
+      OUT = 1.5
+      RETURN
+      END
+      SUBROUTINE CR2(OUT)
+      REAL OUT
+      OUT = 0.1
+      RETURN
+      END
+      SUBROUTINE CR3(OUT)
+      REAL OUT
+      OUT = 1.2345678
+      RETURN
+      END
+      SUBROUTINE CR4(OUT)
+      REAL OUT
+      OUT = -2.25
+      RETURN
+      END
+      SUBROUTINE CA1(OUT)
+      REAL OUT, C
+      DATA C /1.5/
+      OUT = C
+      RETURN
+      END
+      SUBROUTINE CA3(OUT)
+      REAL OUT, C
+      DATA C /1.2345678/
+      OUT = C
+      RETURN
+      END
+      SUBROUTINE DR1(OUT)
+      DOUBLE PRECISION OUT
+      OUT = 1.5D0
+      RETURN
+      END
+      SUBROUTINE DR2(OUT)
+      DOUBLE PRECISION OUT
+      OUT = 0.1D0
+      RETURN
+      END
+      SUBROUTINE DR3(OUT)
+      DOUBLE PRECISION OUT
+      OUT = 0.3333333333333333D0
+      RETURN
+      END
+      SUBROUTINE DR4(OUT)
+      DOUBLE PRECISION OUT
+      OUT = 1.2345678901234567D0
+      RETURN
+      END
+      SUBROUTINE DA1(OUT)
+      DOUBLE PRECISION OUT, C
+      DATA C /1.5D0/
+      OUT = C
+      RETURN
+      END
+      SUBROUTINE DA3(OUT)
+      DOUBLE PRECISION OUT, C
+      DATA C /0.3333333333333333D0/
+      OUT = C
+      RETURN
+      END

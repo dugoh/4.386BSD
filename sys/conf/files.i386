@@ -1,0 +1,8 @@
+#
+# files.i386 -- the i386 machine-specific inventory.
+#
+# config(8) reads `files' and then `files.i386' (the release's split).  In
+# this tree the i386 list is the whole of conf/files -- its header says so,
+# and the VAX half is files.release with files.vax -- so this file is
+# empty on purpose and exists because config opens it unconditionally.
+#

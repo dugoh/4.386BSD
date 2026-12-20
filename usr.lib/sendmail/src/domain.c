@@ -141,8 +141,17 @@ punt:		mxhosts[0] = strcpy(hostbuf, host);
 	/* sort the records */
 	for (i = 0; i < nmx; i++) {
 		for (j = i + 1; j < nmx; j++) {
-			if (prefer[i] > prefer[j] ||
-			    (prefer[i] == prefer[j] && rand() % 1 == 0)) {
+			/*
+			 *	PORT: the release's `rand() % 1 == 0' is
+			 *	constant-true (and a typo for % 2); written
+			 *	out literally it makes this port's pcc fold
+			 *	the compare to `cmpl $0,$0', both sides
+			 *	constants, which the assembler refuses as an
+			 *	immediate in the destination slot.  Dropping
+			 *	the no-op keeps the VAX's actual behavior --
+			 *	ties are always swapped -- without it.
+			 */
+			if (prefer[i] > prefer[j] || prefer[i] == prefer[j]) {
 				register int temp;
 				register char *temp1;
 
@@ -175,6 +184,18 @@ getcanonname(host, hbsize)
 	char *host;
 	int hbsize;
 {
+	/*
+	 *	PORT: h_errno is declared here.
+	 *
+	 *	The release declares it in getmxrr() above, which is where it
+	 *	is first used, but getcanonname() mentions it too -- under
+	 *	DEBUG, which conf.h turns on for VMUNIX -- and 4.3BSD's VAX
+	 *	cc let an undeclared NAME through while this port's pcc
+	 *	reports "h_errno undefined".  The release wrote the extern in
+	 *	getmxrr() instead of at file scope; repeating it here is the
+	 *	smallest change that compiles with both compilers.
+	 */
+	extern int h_errno;
 	register u_char *eom, *cp;
 	register int n; 
 	HEADER *hp;
